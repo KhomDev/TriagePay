@@ -1,0 +1,159 @@
+{
+  "schema": "triagepay.payment-decision",
+  "version": 1,
+  "record_id": "pd_example_settled",
+  "created_at": 1765200100,
+  "network": "near:testnet",
+  "issuer": {
+    "component": "triagepay-aps-api",
+    "version": "0.1.0"
+  },
+  "payment": {
+    "intent_id": "aps2_6900c3d0_00001_9f2c61d4a7b3e05c18d2f4a6b9c7e301",
+    "payee": "gateway.example.testnet",
+    "asset": "usdc.example.testnet",
+    "amount_atomic": "1000000",
+    "memo": "aps2_6900c3d0_00001_9f2c61d4a7b3e05c18d2f4a6b9c7e301",
+    "signer_id": "agent.example.testnet",
+    "payer": "agent.example.testnet",
+    "requirements_sha256": "c9e54cd984bc84fe7248dd5216fd659430a07c733d80d748a1cfc95a24968093"
+  },
+  "decision": "authorized",
+  "reason_code": null,
+  "checks": [
+    {
+      "id": "payment.payload",
+      "version": 1,
+      "result": "passed",
+      "reason_code": null,
+      "source": "triagepay-api",
+      "params": null,
+      "evidence": null
+    },
+    {
+      "id": "payment.network",
+      "version": 1,
+      "result": "passed",
+      "reason_code": null,
+      "source": "triagepay-api",
+      "params": null,
+      "evidence": null
+    },
+    {
+      "id": "payment.intent_known",
+      "version": 1,
+      "result": "passed",
+      "reason_code": null,
+      "source": "triagepay-api",
+      "params": null,
+      "evidence": null
+    },
+    {
+      "id": "payment.caller_binding",
+      "version": 1,
+      "result": "passed",
+      "reason_code": null,
+      "source": "triagepay-api",
+      "params": null,
+      "evidence": null
+    },
+    {
+      "id": "payment.requirements",
+      "version": 1,
+      "result": "passed",
+      "reason_code": null,
+      "source": "triagepay-api",
+      "params": null,
+      "evidence": null
+    },
+    {
+      "id": "payment.replay",
+      "version": 1,
+      "result": "passed",
+      "reason_code": null,
+      "source": "triagepay-api",
+      "params": null,
+      "evidence": null
+    },
+    {
+      "id": "payment.receipt",
+      "version": 1,
+      "result": "passed",
+      "reason_code": null,
+      "source": "triagepay-api",
+      "params": null,
+      "evidence": {
+        "kind": "receipt",
+        "sha256": "9851049e15bb0bf6ff379845be3b3ef54e6790f2841d3744c064f1dcd932c023",
+        "source": "near-chain"
+      }
+    },
+    {
+      "id": "payment.amount_reconciliation",
+      "version": 1,
+      "result": "passed",
+      "reason_code": null,
+      "source": "triagepay-api",
+      "params": null,
+      "evidence": null
+    },
+    {
+      "id": "ledger.deposit",
+      "version": 1,
+      "result": "passed",
+      "reason_code": null,
+      "source": "triagepay-api",
+      "params": null,
+      "evidence": null
+    },
+    {
+      "id": "service.settlement",
+      "version": 1,
+      "result": "passed",
+      "reason_code": null,
+      "source": "triagepay-api",
+      "params": null,
+      "evidence": null
+    }
+  ],
+  "execution": {
+    "transaction": "9VrJExampleTransactionHash11111111111111111111",
+    "signer_id": "agent.example.testnet",
+    "observed": true,
+    "final": true
+  },
+  "settlement": {
+    "job": {
+      "state": "settled",
+      "job_id": "job_0000000000000002",
+      "report_hash": "bbd565b111ae3978ac153db249d4573a7e4e970e3567280722ce4a6ad877303c",
+      "deposit_idempotency_key": "intent:aps2_6900c3d0_00001_9f2c61d4a7b3e05c18d2f4a6b9c7e301"
+    },
+    "receipt": {
+      "transaction": "9VrJExampleTransactionHash11111111111111111111",
+      "receipt_id": "H9x2ExampleReceipt1111111111111111111",
+      "executor": "usdc.example.testnet",
+      "predecessor": "agent.example.testnet",
+      "payer": "agent.example.testnet",
+      "receiver": "gateway.example.testnet",
+      "amount_atomic": "1000000",
+      "memo": "aps2_6900c3d0_00001_9f2c61d4a7b3e05c18d2f4a6b9c7e301",
+      "block_time_unix": 1765200000,
+      "event_standard": "nep141",
+      "event": "ft_transfer"
+    },
+    "receipt_sha256": "9851049e15bb0bf6ff379845be3b3ef54e6790f2841d3744c064f1dcd932c023"
+  },
+  "lifecycle": {
+    "state": "settled",
+    "attempt": 0
+  },
+  "signature": {
+    "algorithm": "ed25519",
+    "key_id": "b600306cfa76723f",
+    "public_key": "197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61",
+    "signed_sha256": "70bdf961c785bf5e3b02e4e81a355a9580e32ac3568dcd2b08d062f8ca4e039f",
+    "value": "fe2f8e9ca17fdb8e95f985fa8e34ce800d21f5a05223fe2af136aee877e6c2426c6f4790d1da6ae5658f8fe8cd38cb90b3387c3dce737a496ac6f8406e666e02"
+  },
+  "signature_note": null
+}

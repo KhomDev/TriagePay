@@ -13,6 +13,7 @@
 
 use aps_api::payment::Provider;
 use aps_api::{router, AppState, DEV_CALLER};
+use aps_decision::DecisionSigner;
 use aps_near::{NearConfig, NearProvider};
 use aps_payment::{MockClock, MockProvider};
 
@@ -95,8 +96,19 @@ async fn main() {
         );
         std::process::exit(2);
     };
+    // A malformed signing key stops start-up (naming the variable, never the
+    // value). No key is not an error: records are produced and marked
+    // unsigned, and payments are unaffected.
+    let signer = match DecisionSigner::from_env() {
+        Ok(signer) => signer,
+        Err(message) => {
+            eprintln!("aps-api: {message}");
+            std::process::exit(2);
+        }
+    };
 
-    let mut state = AppState::with_provider(DEV_CALLER, provider);
+    let mut state =
+        AppState::with_provider(DEV_CALLER, provider).with_decision_signer(signer.clone());
     match x402_terms_from_env(&state) {
         Ok((price, timeout)) => state = state.with_x402_terms(price, timeout),
         Err(message) => {
@@ -117,6 +129,15 @@ async fn main() {
     eprintln!(
         "aps-api listening on http://127.0.0.1:{port} (payment provider: {provider_kind}, sku: {sku})"
     );
+    match &signer {
+        Some(signer) => eprintln!(
+            "aps-api: payment decision signing: ed25519:{}",
+            signer.public_key_hex()
+        ),
+        None => {
+            eprintln!("aps-api: payment decision signing: disabled (records are produced unsigned)")
+        }
+    }
     if let Err(err) = axum::serve(listener, app).await {
         eprintln!("aps-api: server error: {err}");
         std::process::exit(1);

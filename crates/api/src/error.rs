@@ -78,6 +78,11 @@ impl ApiError {
         )
     }
 
+    /// 404: the intent exists but no decision record was produced for it.
+    pub(crate) fn not_found(code: &'static str, message: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, code, message)
+    }
+
     /// 503: an external dependency is temporarily unavailable.
     pub(crate) fn service_unavailable(message: impl Into<String>) -> Self {
         Self::new(

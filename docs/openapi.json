@@ -586,6 +586,38 @@
         }
       }
     },
+    "/payment/intents/{intent_id}/decision": {
+      "get": {
+        "summary": "The latest payment decision record for an intent: a versioned, canonical, ed25519-signed explanation of the decision, its check results, evidence and lifecycle. Produced with the NEAR provider once a presentation reaches a decision; unsigned when no signing key is configured (signature null plus signature_note). Verify offline with the aps-verify binary",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IntentId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the latest decision record for the intent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentDecisionEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "unknown intent, or no decision record for it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/payment/intents/{intent_id}/observations": {
       "post": {
         "summary": "Observe an intent and reconcile; funds the account only on an exactly matching provider-observed confirmation. Near provider requires a transaction hint body {signer_id, tx_hash}; the mock provider takes no body",
@@ -749,7 +781,7 @@
         },
         "responses": {
           "200": {
-            "description": "paid: report, settlement and payment summary; replayed verbatim for the same proof and request",
+            "description": "paid: report, settlement and payment summary; with the NEAR provider also the signed `payment_decision` record (absent with the mock provider). Replayed verbatim for the same proof and request",
             "headers": {
               "PAYMENT-RESPONSE": {
                 "$ref": "#/components/headers/PaymentResponse"
@@ -763,7 +795,12 @@
                     "report",
                     "settlement",
                     "payment"
-                  ]
+                  ],
+                  "properties": {
+                    "payment_decision": {
+                      "$ref": "#/components/schemas/PaymentDecision"
+                    }
+                  }
                 }
               }
             }
@@ -1219,6 +1256,93 @@
             "type": "object"
           }
         }
+      },
+      "PaymentDecisionEnvelope": {
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/PaymentDecision"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PaymentDecision": {
+        "type": "object",
+        "description": "triagepay.payment-decision v1 (docs/protocols/payment-decision-record.md). Every field is present; absence is a JSON null.",
+        "required": [
+          "schema",
+          "version",
+          "record_id",
+          "created_at",
+          "network",
+          "issuer",
+          "payment",
+          "decision",
+          "reason_code",
+          "checks",
+          "execution",
+          "settlement",
+          "lifecycle",
+          "signature",
+          "signature_note"
+        ],
+        "properties": {
+          "schema": {
+            "type": "string",
+            "const": "triagepay.payment-decision"
+          },
+          "version": {
+            "type": "integer",
+            "const": 1
+          },
+          "record_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "network": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "object"
+          },
+          "payment": {
+            "type": "object"
+          },
+          "decision": {
+            "type": "string",
+            "enum": ["authorized", "rejected", "pending"]
+          },
+          "reason_code": {
+            "type": ["string", "null"]
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "execution": {
+            "type": ["object", "null"]
+          },
+          "settlement": {
+            "type": ["object", "null"]
+          },
+          "lifecycle": {
+            "type": "object"
+          },
+          "signature": {
+            "type": ["object", "null"]
+          },
+          "signature_note": {
+            "type": ["string", "null"]
+          }
+        },
+        "additionalProperties": false
       }
     }
   }

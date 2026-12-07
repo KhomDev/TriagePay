@@ -117,14 +117,22 @@ impl Provider {
     }
 
     /// Second half: apply a chain read made with the lock released.
+    ///
+    /// Returns the observation and, when the check verified a transfer, the
+    /// token-receipt evidence behind it. The evidence is returned even when
+    /// the reconciliation refuses to fund (a wrong amount or a late
+    /// payment): a decision record can then show what was observed.
     pub fn finish_check(
         &mut self,
         intent_id: &IntentId,
         check: aps_near::ReceiptCheck,
-    ) -> Result<Observation, ProviderError> {
+    ) -> Result<(Observation, Option<aps_near::TransferEvidence>), ProviderError> {
         match self {
-            Provider::Mock(mock) => mock.observe(intent_id),
-            Provider::Near(near) => near.apply_check(intent_id, check),
+            Provider::Mock(mock) => Ok((mock.observe(intent_id)?, None)),
+            Provider::Near(near) => {
+                let evidence = check.evidence.clone();
+                Ok((near.apply_check(intent_id, check)?, evidence))
+            }
         }
     }
 
@@ -452,6 +460,25 @@ pub async fn get_intent(
     Ok(Json(json))
 }
 
+/// Fetch the latest payment decision record for an intent.
+///
+/// Only the NEAR provider produces records (the mock provider has no
+/// on-chain payment to describe), and a refused payment records one only
+/// once the intent is known. Absent a record this answers 404.
+pub async fn get_decision(
+    State(state): State<AppState>,
+    Path(intent_id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let _ = state.intent_account(&intent_id)?;
+    match state.decision_recorder().get(&intent_id) {
+        Some(record) => Ok(Json(json!({ "decision": record }))),
+        None => Err(ApiError::not_found(
+            "unknown_decision",
+            format!("no payment decision record for intent {intent_id}"),
+        )),
+    }
+}
+
 /// Observe an intent: poll the provider and reconcile.
 ///
 /// 200 with the observation, the reconciliation outcome, and - only when
@@ -516,6 +543,10 @@ pub(crate) struct FundingResult {
     /// idempotent on the intent id: replays return the recorded receipt.
     pub deposit: Option<aps_core::DepositReceipt>,
     pub intent: DepositIntent,
+    /// The token receipt the check verified, when it verified one. Present
+    /// for a funded intent and also for a transfer that did not fund (wrong
+    /// amount, expired requirement), so a decision record can cite it.
+    pub evidence: Option<aps_near::TransferEvidence>,
 }
 
 /// What [`Provider::begin_observe`] asks for next.
@@ -551,7 +582,7 @@ pub(crate) async fn observe_unlocked(
     state: &AppState,
     intent_id: &IntentId,
     hint: Option<aps_near::TxHint>,
-) -> Result<Observation, ProviderError> {
+) -> Result<(Observation, Option<aps_near::TransferEvidence>), ProviderError> {
     let step = {
         let mut provider = state.payment().lock().await;
         provider.sync_clock(unix_now());
@@ -561,7 +592,7 @@ pub(crate) async fn observe_unlocked(
         provider.begin_observe(intent_id)?
     };
     match step {
-        ObserveStep::Done(observation) => Ok(observation),
+        ObserveStep::Done(observation) => Ok((observation, None)),
         ObserveStep::Fetch { rpc, intent, hint } => {
             let check = chain_check(rpc, intent, hint).await?;
             let mut provider = state.payment().lock().await;
@@ -599,11 +630,11 @@ pub(crate) async fn observe_and_fund(
     account_id: &str,
     hint: Option<aps_near::TxHint>,
 ) -> Result<FundingResult, ProviderError> {
-    let observation = observe_unlocked(state, intent_id, hint).await?;
-    let intent = state
-        .with_payment(|provider| provider.intent(intent_id))
-        .await?
-        .ok_or_else(|| ProviderError::UnknownIntent(intent_id.to_string()))?;
+    let (observation, checked_evidence) = observe_unlocked(state, intent_id, hint).await?;
+    let (intent, stored_evidence) = state
+        .with_payment(|provider| (provider.intent(intent_id), provider.evidence(intent_id)))
+        .await;
+    let intent = intent?.ok_or_else(|| ProviderError::UnknownIntent(intent_id.to_string()))?;
     let outcome = reconcile(&intent, &observation);
     let deposit = if matches!(outcome, ReconcileOutcome::Fund { .. }) {
         let mut ledger = state.write_ledger().await;
@@ -624,6 +655,7 @@ pub(crate) async fn observe_and_fund(
         outcome,
         deposit,
         intent,
+        evidence: stored_evidence.or(checked_evidence),
     })
 }
 

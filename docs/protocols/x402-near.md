@@ -299,6 +299,16 @@ For third-party x402 servers that want NEAR verification delegated:
 | **Requirement replayed to a different caller** | Each requirement records the caller it was issued to; a proof for it from another caller is `invalid_payload`. With the single development caller of this milestone this binding is nominal until real authentication lands | `crates/api/src/x402.rs` (`record.caller`) |
 | **Stale proofs**: a non-archival RPC node garbage-collects old transactions (observed on mainnet: `TIMEOUT_ERROR`, cause `NOT_OBSERVED`) | Timeouts are `settlement_pending`, never failure; requirements expire, which bounds proof age | `rpc_timeout_is_not_final_yet_never_failure` |
 
+## Decision records (not part of this wire profile)
+
+The server separately explains each `/v2/scan` decision in a signed JSON
+record: the checks that ran, their results, the verified receipt and the
+job outcome, with an offline verifier. That record is not part of this
+profile. It changes neither the headers, the payload, the settlement
+rules nor the authorization decision, and a client or facilitator that
+only implements this profile does not need it. See
+`docs/protocols/payment-decision-record.md`.
+
 ## Versioning
 
 Profile version 1. Breaking changes to the payload fields or error codes

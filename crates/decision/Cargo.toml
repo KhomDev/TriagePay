@@ -1,0 +1,23 @@
+[package]
+name = "aps-decision"
+description = "TriagePay payment decision records: a versioned, canonical, ed25519-signed explanation of one payment decision, plus an offline verifier"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "aps-verify"
+path = "src/bin/aps-verify.rs"
+
+[dependencies]
+# Pinned exactly, the same versions aps-auth uses: these are the
+# cryptographic primitives the record's integrity rests on. serde renders
+# the canonical bytes the signature covers.
+ed25519-dalek = "=2.2.0"
+sha2 = "=0.10.9"
+getrandom = "=0.2.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+proptest = "1.7"

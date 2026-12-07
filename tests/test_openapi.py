@@ -21,6 +21,7 @@ EXPECTED_PATHS = {
     "/jobs/{job_id}/refunds",
     "/payment/intents",
     "/payment/intents/{intent_id}",
+    "/payment/intents/{intent_id}/decision",
     "/payment/intents/{intent_id}/observations",
     "/payment/intents/{intent_id}/refunds",
     "/v2/scan",
