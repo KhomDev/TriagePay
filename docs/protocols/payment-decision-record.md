@@ -244,10 +244,11 @@ committed to, not as proof that what it says happened happened.
 ## Examples
 
 All accounts, keys and transaction identifiers below are fictional. The
-three records were signed with a throwaway key whose public key is
+three records were signed with a throwaway test key whose public key is
 `197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61`
-(`key_id` `b600306cfa76723f`); the seed was discarded and must not be
-reused. Reproduce them with:
+(`key_id` `b600306cfa76723f`). The seed is published with the example
+generator so the records can be reproduced; it must never be used for
+anything else. Reproduce them with:
 
 ```text
 cargo run -p aps-decision --example decision_examples
