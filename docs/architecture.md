@@ -45,6 +45,7 @@ verdict the call pays for.
 | Policy wallet | `contracts/policy-wallet`, `crates/policy-core` | Holds one NEP-141 token for its owner; `pay` enforces the agent's limits and sends the transfer |
 | Payment provider | `crates/payment`, `crates/near-adapter` | Deposit intents, pure reconciliation, receipt-level verification over JSON-RPC; signs nothing |
 | API | `crates/api` | x402 transport (`/v2/scan`), facilitator endpoints, prepaid routes, scanner bridge |
+| Decision records | `crates/decision`, `crates/api/src/decision.rs` | Versioned, canonical, ed25519-signed explanations of one payment decision; an offline verifier; never an authorization input |
 | Ledger | `crates/core` | Dependency-free prepaid ledger with idempotent deposits, reservations, settlements and refunds |
 | Engine | `scanner/`, `knowledge-compiler/` | Envelope validation, hostile-input normalization, Stage A gates from a compiled ruleset, content-hashed report |
 | Model judge | `triage-model/` | Stage B: prompt, schema, retry, cache, cassettes. Opt-in with `APS_SCAN_SKU=triage.v2`; advisory |
@@ -75,6 +76,10 @@ verdict the call pays for.
    keeps the credit for a retry with the same proof.
 6. The proof is single-use: the same proof and request replay the stored
    response; a different request is refused.
+7. The decision is explained: a versioned record lists the checks that ran,
+   their results, the verified transfer and the job outcome, signed with the
+   server's ed25519 key when one is configured. The record is an audit trail,
+   not an authorization input; a signing failure never changes a payment.
 
 ## Job state machine
 

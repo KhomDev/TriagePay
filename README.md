@@ -309,8 +309,15 @@ node agents/demo/demo.mjs revoke --out-dir ../demo-run --api http://127.0.0.1:80
 3. The server reads the transaction with `wait_until: FINAL` and looks for a successful receipt executed by the asset contract, carrying an `ft_transfer` call with 1 yoctoNEAR and exactly one `nep141` event to the payee with the memo. Events logged by any other contract are ignored. `ft_transfer_call` is refused because it can be refunded.
 4. The exact amount funds the intent once. A wrong amount, a second payment or a late one is recorded as an orphan for an operator-approved refund and never becomes credit.
 5. The ledger reserves the price, runs the scan, and settles against the report's content hash. The same proof and request replay the stored response; anything else is refused.
+6. Every decision is explained: a versioned JSON record lists the checks that ran, what each produced, the verified transfer and the job outcome. It is signed with ed25519 over its canonical JSON when `APS_DECISION_SIGNING_KEY` is set, and [verified offline](#payment-decision-records) by `aps-verify`. The record is an audit trail, never an authorization input, and a missing key only makes it say it is unsigned.
 
 Money is integer-only (u128 atomic units). Every balance satisfies `deposited == available + reserved + settled`, checked after every operation by a randomized test.
+
+## Payment decision records
+
+The paid route can explain itself. With the NEAR provider, `POST /v2/scan` returns a `payment_decision` record (and `GET /payment/intents/{id}/decision` serves the latest one) that names every check the gateway ran, its result, the exact token receipt behind an authorization, and how far the payment lifecycle had advanced. The record is signed with ed25519 over canonical JSON when a key is configured; without a key it is produced unsigned and says so.
+
+The record never decides anything: the existing x402, receipt and ledger logic remain authoritative. A verifier given the public key reports schema, canonicalization, signature, payment binding, evidence and settlement separately, and prints what a valid signature does *not* prove. The full profile, schema, examples and limitations are in [docs/protocols/payment-decision-record.md](docs/protocols/payment-decision-record.md).
 
 ## Status
 
@@ -342,11 +349,11 @@ I am one developer and I wrote this with AI coding agents (Claude Code). The com
 
 ## Tests
 
-Counts are from runs on 2026-11-14 on `main`, except the contracts row (2026-11-13; the contracts did not change since) and the sandbox, which needs Linux and runs in CI.
+Counts are from runs on 2026-11-14 on `main`, except the Rust workspace row (2026-12-07, after the payment decision records: 275 includes the 38 new tests), the contracts row (2026-11-13; the contracts did not change since) and the sandbox, which needs Linux and runs in CI.
 
 | Suite | Command | Result |
 |---|---|---|
-| Rust workspace | `cargo test --workspace` | 237 passed, 3 ignored |
+| Rust workspace | `cargo test --workspace` | 275 passed, 3 ignored |
 | Contracts | `cd contracts && cargo test` | policy-wallet 94 passed, 1 ignored (the open review-queue availability issue, [PR #7](https://github.com/KhomDev/TriagePay/pull/7)); test-token 3 passed; sandbox 23 tests, run in the contracts workflow on Linux |
 | Scanner | `cd scanner && python -m pytest -q` | 322 passed |
 | Knowledge compiler | `cd knowledge-compiler && python -m pytest -q` | 72 passed, 1 skipped |
@@ -371,6 +378,7 @@ crates/policy-core       the wallet's limit arithmetic, dependency-free
 crates/core              integer-money prepaid ledger, dependency-free
 crates/payment           provider trait, reconciliation, mock provider
 crates/near-adapter      NEAR provider: intents, RPC, receipt verification
+crates/decision          payment decision records: schema, canonicalization, ed25519, verifier
 crates/api               HTTP API: prepaid routes, /v2/scan (x402), facilitator
 crates/store, crates/auth  SQLite journal; NEP-413 and API keys (not wired)
 scanner/                 triage engine: validation, Stage A gates, reports
@@ -392,6 +400,7 @@ docs/                    ADRs, protocol profile, contract docs, transcript
 | `POST /v2/scan` | The paid scan behind HTTP 402 (x402 v2, `near-tx-proof`) |
 | `GET /x402/supported`, `POST /x402/verify`, `POST /x402/settle` | Facilitator endpoints for third-party servers |
 | `POST /payment/intents`, `GET /payment/intents/{id}`, `POST .../observations`, `POST .../refunds` | Prepaid funding from provider-observed deposits; refunds are proposals |
+| `GET /payment/intents/{id}/decision` | The latest signed payment decision record for an intent (NEAR provider; 404 when none) |
 | `POST /reservations`, `GET /jobs/{id}`, `POST /jobs/{id}/start`, `/scan`, `/refunds` | Prepaid job lifecycle |
 | `GET /accounts/{id}`, `GET /health` | Balances; liveness |
 | `POST /accounts/{id}/deposits`, `POST /jobs/{id}/settlements` | Development only: 403 unless the mock provider is active |
@@ -413,6 +422,7 @@ everywhere: `{"error":{"code","message"}}`.
 | `APS_LIVE_MODEL`, `NEARAI_API_KEY` | unset | Both set: live Stage B calls to NEAR AI Cloud |
 | `APS_TRIAGE_CASSETTES` | unset | Replay Stage B from a cassette directory, no key |
 | `APS_TRIAGE_MODEL_ID` | z-ai/glm-5.3-flash | Stage B model |
+| `APS_DECISION_SIGNING_KEY` | unset | 32-byte hex ed25519 seed for decision records; unset means unsigned records, never a payment failure |
 
 ## Sister project
 
@@ -426,6 +436,7 @@ The same team also built [Vibe Wallet](https://vibe-wallet-flame.vercel.app) ([r
 [Trail of Bits skill run](docs/security/tob-skills-2026-11-14.md) |
 [wallet](docs/contracts/policy-wallet.md) |
 [x402 profile](docs/protocols/x402-near.md) |
+[decision records](docs/protocols/payment-decision-record.md) |
 [engine](docs/engine/overview.md) |
 [hosted demo](docs/demo/hosted.md) |
 [decisions](docs/decisions/)

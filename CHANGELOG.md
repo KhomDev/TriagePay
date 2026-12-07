@@ -5,6 +5,17 @@ follows Keep a Changelog; the first tagged release is 1.0.0 (2026-11-14, the NEA
 
 ## [Unreleased]
 
+### Added
+- Payment decision records: `POST /v2/scan` (NEAR provider) now returns a
+  versioned `payment_decision` record explaining the decision, every check
+  it ran and the verified receipt and job outcome; `GET
+  /payment/intents/{id}/decision` serves the latest one. Records are
+  canonical JSON signed with ed25519 when `APS_DECISION_SIGNING_KEY` is set
+  and are explicitly unsigned otherwise; the new `crates/decision` crate
+  supplies the schema, signer and the `aps-verify` offline verifier
+  (`docs/protocols/payment-decision-record.md`). The record never gates a
+  payment.
+
 ### Security
 - Remediated the Trail of Bits skill run of 2026-11-14 (record:
   `docs/security/tob-skills-2026-11-14.md`). The Falsara gateway no longer
