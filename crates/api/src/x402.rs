@@ -43,6 +43,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use aps_core::{Amount, ReportHash};
+use aps_decision::{JobSettlement, JobState, LifecycleState};
 use aps_payment::{
     AssetId, CreateIntent, DepositIntent, IntentId, ProviderError, ReconcileOutcome,
 };
@@ -54,6 +55,7 @@ use axum::Json;
 use base64::Engine as _;
 use serde_json::{json, Value};
 
+use crate::decision::{self, CheckPlan, DecisionFacts};
 use crate::dto::{AmountJson, SettlementJson};
 use crate::error::ApiError;
 use crate::payment::{observe_and_fund, FundingResult};
@@ -251,6 +253,7 @@ async fn prune_expired(state: &AppState, now: u64) {
     };
     x402.forget(&forgotten);
     state.forget_intents(&forgotten);
+    state.decision_recorder().forget(&forgotten);
 }
 
 fn unix_now() -> u64 {
@@ -333,6 +336,79 @@ fn payment_failure(
         );
     }
     response
+}
+
+/// Record a refusal (NEAR provider only) and answer with the standard
+/// payment failure. Recording never changes the HTTP outcome.
+fn refuse(
+    state: &AppState,
+    facts: &DecisionFacts,
+    checks: CheckPlan,
+    reason: &'static str,
+    message: impl Into<String>,
+    observed: bool,
+    final_: bool,
+) -> Response {
+    refuse_with_settlement(
+        state, facts, checks, reason, message, None, observed, final_,
+    )
+}
+
+/// A refusal that also carries the observed receipt (a wrong amount or a
+/// transfer that landed after expiry).
+#[allow(clippy::too_many_arguments)]
+fn refuse_with_settlement(
+    state: &AppState,
+    facts: &DecisionFacts,
+    checks: CheckPlan,
+    reason: &'static str,
+    message: impl Into<String>,
+    settlement: Option<aps_decision::Settlement>,
+    observed: bool,
+    final_: bool,
+) -> Response {
+    if state.provider_kind() == "near" {
+        decision::record_rejected(state, facts, checks, reason, observed, final_, settlement);
+    }
+    payment_failure(
+        StatusCode::PAYMENT_REQUIRED,
+        reason,
+        message,
+        &facts.network,
+        &facts.transaction,
+    )
+}
+
+/// Record a still-pending decision and answer `settlement_pending`.
+fn pend(
+    state: &AppState,
+    facts: &DecisionFacts,
+    checks: CheckPlan,
+    message: impl Into<String>,
+    observed: bool,
+) -> Response {
+    if state.provider_kind() == "near" {
+        decision::record_pending(state, facts, checks, "settlement_pending", observed);
+    }
+    payment_failure(
+        StatusCode::PAYMENT_REQUIRED,
+        "settlement_pending",
+        message,
+        &facts.network,
+        &facts.transaction,
+    )
+}
+
+/// The public facts a `payment.receipt` check carries.
+fn receipt_params(evidence: &aps_near::TransferEvidence) -> Value {
+    json!({
+        "receipt_id": evidence.receipt_id,
+        "executor": evidence.executor_id,
+        "receiver": evidence.receiver_id,
+        "amount_atomic": evidence.amount_atomic,
+        "memo": evidence.memo,
+        "event": "nep141.ft_transfer",
+    })
 }
 
 /// One `accepts[]` entry for an issued intent.
@@ -534,28 +610,25 @@ async fn scan_v2_inner(
             )
         })?;
     let proof = parse_payment_payload(&decoded, &network)?;
-    let fail = |reason: &'static str, message: String| {
-        payment_failure(
-            StatusCode::PAYMENT_REQUIRED,
-            reason,
-            message,
-            &network,
-            &proof.tx_hash,
-        )
-    };
     if proof.network != network {
-        return Err(fail(
+        return Err(payment_failure(
+            StatusCode::PAYMENT_REQUIRED,
             "invalid_network",
             format!("this server settles on {network}"),
+            &network,
+            &proof.tx_hash,
         ));
     }
 
     // Only issued requirements get a lock: an id nobody issued must not
     // leave an entry behind.
     if !x402.knows(&proof.intent_id) {
-        return Err(fail(
+        return Err(payment_failure(
+            StatusCode::PAYMENT_REQUIRED,
             "invalid_payload",
-            "unknown intent: request a fresh requirement".to_string(),
+            "unknown intent: request a fresh requirement",
+            &network,
+            &proof.tx_hash,
         ));
     }
     // Serialize every presentation for one intent: of two concurrent
@@ -565,17 +638,52 @@ async fn scan_v2_inner(
 
     let record = x402.book()?.intents.get(&proof.intent_id).cloned();
     let Some(mut record) = record else {
-        return Err(fail(
+        return Err(payment_failure(
+            StatusCode::PAYMENT_REQUIRED,
             "invalid_payload",
-            "unknown intent: request a fresh requirement".to_string(),
+            "unknown intent: request a fresh requirement",
+            &network,
+            &proof.tx_hash,
         ));
     };
+    // The record's fixed check list: each entry is marked only when the
+    // corresponding check actually runs, so a check skipped by an earlier
+    // refusal stays `not_evaluated` instead of silently passing.
+    let mut checks = CheckPlan::x402();
+    checks.pass("payment.payload");
+    checks.pass("payment.network");
+    checks.pass("payment.intent_known");
+    let binding = Proof {
+        tx_hash: proof.tx_hash.clone(),
+        signer_id: proof.signer_id.clone(),
+    };
+    let mut facts = DecisionFacts {
+        network: network.clone(),
+        intent_id: proof.intent_id.clone(),
+        payee: record.pay_to.clone(),
+        asset: x402.config().asset.clone(),
+        amount_atomic: record.amount.atomic().to_string(),
+        memo: proof.intent_id.clone(),
+        signer_id: binding.signer_id.clone(),
+        payer: None,
+        requirements_sha256: decision::requirements_digest(&proof.accepted),
+        transaction: binding.tx_hash.clone(),
+        attempt: record.attempts,
+    };
+
     if record.caller != state.caller() {
-        return Err(fail(
+        checks.fail("payment.caller_binding", "invalid_payload");
+        return Err(refuse(
+            state,
+            &facts,
+            checks,
             "invalid_payload",
-            "the requirement was issued to a different caller".to_string(),
+            "the requirement was issued to a different caller",
+            false,
+            false,
         ));
     }
+    checks.pass("payment.caller_binding");
     if let Err((reason, message)) = check_accepted(
         x402.config(),
         &proof.accepted,
@@ -583,32 +691,41 @@ async fn scan_v2_inner(
         &record.pay_to,
         record.amount,
     ) {
-        return Err(fail(reason, message));
+        checks.fail("payment.requirements", reason);
+        return Err(refuse(state, &facts, checks, reason, message, false, false));
     }
-    let binding = Proof {
-        tx_hash: proof.tx_hash.clone(),
-        signer_id: proof.signer_id.clone(),
-    };
+    checks.pass("payment.requirements");
     let intent_id = IntentId::new(proof.intent_id.clone());
 
     // A proof already claimed for this intent: replay or refuse.
     if let Some(claimed) = &record.proof {
         if claimed.tx_hash != binding.tx_hash {
             record_foreign_proof(state, &intent_id, &binding).await;
-            return Err(fail(
+            checks.fail("payment.replay", "proof_already_consumed");
+            return Err(refuse(
+                state,
+                &facts,
+                checks,
                 "proof_already_consumed",
                 "this intent is already funded by another transaction; a matching transfer \
-                 in this one is recorded as an orphan deposit for operator refund"
-                    .to_string(),
+                 in this one is recorded as an orphan deposit for operator refund",
+                false,
+                false,
             ));
         }
         if let Some(settled) = &record.settled {
             if settled.request == request {
                 return Ok(paid_response(&settled.body, &settled.payment_response));
             }
-            return Err(fail(
+            checks.fail("payment.replay", "proof_already_consumed");
+            return Err(refuse(
+                state,
+                &facts,
+                checks,
                 "proof_already_consumed",
-                "this payment proof was consumed by a different request".to_string(),
+                "this payment proof was consumed by a different request",
+                false,
+                false,
             ));
         }
     }
@@ -617,13 +734,20 @@ async fn scan_v2_inner(
         let book = x402.book()?;
         if let Some(owner) = book.consumed.get(&consumption_key) {
             if owner != &proof.intent_id {
-                return Err(fail(
+                checks.fail("payment.replay", "proof_already_consumed");
+                return Err(refuse(
+                    state,
+                    &facts,
+                    checks,
                     "proof_already_consumed",
-                    "this transaction was already consumed by another payment".to_string(),
+                    "this transaction was already consumed by another payment",
+                    false,
+                    false,
                 ));
             }
         }
     }
+    checks.pass("payment.replay");
 
     // Verify and fund through the one funding path.
     let hint = (state.provider_kind() == "near").then(|| aps_near::TxHint {
@@ -638,29 +762,89 @@ async fn scan_v2_inner(
         observe_and_fund(state, &intent_id, &record.account, hint).await
     };
     let FundingResult {
-        outcome, intent, ..
+        outcome,
+        intent,
+        evidence,
+        ..
     } = match funding {
         Ok(result) => result,
         Err(ProviderError::ProviderUnavailable) => {
-            return Err(fail(
-                "settlement_pending",
-                "the chain could not be read; retry the same proof".to_string(),
-            ))
+            checks.unavailable("payment.receipt", "settlement_pending");
+            return Err(pend(
+                state,
+                &facts,
+                checks,
+                "the chain could not be read; retry the same proof",
+                false,
+            ));
         }
-        Err(err) => return Err(fail("invalid_payload", err.to_string())),
+        Err(err) => {
+            // The observation itself failed (for example the ledger could
+            // not record the deposit). The receipt result is unknown here,
+            // so the record says `unavailable`, not `failed`.
+            checks.unavailable("payment.receipt", "internal_error");
+            if state.provider_kind() == "near" {
+                decision::record_pending(state, &facts, checks, "internal_error", false);
+            }
+            return Err(payment_failure(
+                StatusCode::PAYMENT_REQUIRED,
+                "invalid_payload",
+                err.to_string(),
+                &network,
+                &facts.transaction,
+            ));
+        }
     };
+    if let Some(found) = &evidence {
+        facts.payer = Some(found.payer_id.clone());
+    }
+    let observed_settlement = evidence.as_ref().map(|found| {
+        decision::settlement_evidence(
+            found,
+            JobSettlement {
+                state: JobState::NotSet,
+                job_id: None,
+                report_hash: None,
+                deposit_idempotency_key: None,
+            },
+        )
+    });
     match &outcome {
-        ReconcileOutcome::Fund { .. } => {}
+        ReconcileOutcome::Fund { .. } => {
+            if let Some(found) = &evidence {
+                checks.pass_with("payment.receipt", receipt_params(found));
+            }
+            checks.pass("payment.amount_reconciliation");
+            checks.pass("ledger.deposit");
+        }
         ReconcileOutcome::StillPending => {
-            return Err(fail(
-                "settlement_pending",
-                "the transaction is not final yet; retry the same proof".to_string(),
-            ))
+            checks.unavailable("payment.receipt", "settlement_pending");
+            return Err(pend(
+                state,
+                &facts,
+                checks,
+                "the transaction is not final yet; retry the same proof",
+                true,
+            ));
         }
         ReconcileOutcome::Mismatch {
             observed_amount, ..
         } => {
-            return Err(fail(
+            match &observed_settlement {
+                Some(settlement) => {
+                    checks.pass_with(
+                        "payment.receipt",
+                        evidence.as_ref().map(receipt_params).unwrap_or(Value::Null),
+                    );
+                    checks.attach_receipt_evidence(&settlement.receipt_sha256);
+                }
+                None => checks.unavailable("payment.receipt", "receipt_not_retained"),
+            }
+            checks.fail("payment.amount_reconciliation", "amount_mismatch");
+            return Err(refuse_with_settlement(
+                state,
+                &facts,
+                checks,
                 "amount_mismatch",
                 format!(
                     "the transfer moved {} atomic units where {} were required; it is recorded \
@@ -668,19 +852,44 @@ async fn scan_v2_inner(
                     observed_amount.atomic(),
                     intent.amount.atomic()
                 ),
-            ))
+                observed_settlement,
+                true,
+                true,
+            ));
         }
         ReconcileOutcome::Expired => {
-            return Err(fail(
+            if let Some(settlement) = &observed_settlement {
+                checks.pass_with(
+                    "payment.receipt",
+                    evidence.as_ref().map(receipt_params).unwrap_or(Value::Null),
+                );
+                checks.attach_receipt_evidence(&settlement.receipt_sha256);
+            } else {
+                checks.unavailable("payment.receipt", "receipt_not_retained");
+            }
+            checks.fail("payment.amount_reconciliation", "requirement_expired");
+            return Err(refuse_with_settlement(
+                state,
+                &facts,
+                checks,
                 "requirement_expired",
-                "the requirement expired before a final payment was observed".to_string(),
-            ))
+                "the requirement expired before a final payment was observed",
+                observed_settlement,
+                true,
+                false,
+            ));
         }
         ReconcileOutcome::Rejected { reason } => {
-            return Err(fail(
+            checks.fail("payment.receipt", "invalid_transaction_state");
+            return Err(refuse(
+                state,
+                &facts,
+                checks,
                 "invalid_transaction_state",
                 format!("the payment transaction failed: {reason}"),
-            ))
+                true,
+                true,
+            ));
         }
     }
 
@@ -689,9 +898,14 @@ async fn scan_v2_inner(
         let mut book = x402.book()?;
         if let Some(owner) = book.consumed.get(&consumption_key) {
             if owner != &proof.intent_id {
-                return Err(fail(
+                return Err(refuse(
+                    state,
+                    &facts,
+                    checks,
                     "proof_already_consumed",
-                    "this transaction was already consumed by another payment".to_string(),
+                    "this transaction was already consumed by another payment",
+                    false,
+                    false,
                 ));
             }
         }
@@ -700,11 +914,6 @@ async fn scan_v2_inner(
         record.proof = Some(binding.clone());
         book.intents.insert(proof.intent_id.clone(), record.clone());
     }
-    let payer = state
-        .with_payment(|provider| provider.evidence(&intent_id))
-        .await
-        .map(|evidence| evidence.payer_id)
-        .unwrap_or_else(|| binding.signer_id.clone());
 
     run_paid_scan(
         state,
@@ -713,13 +922,17 @@ async fn scan_v2_inner(
         &proof.intent_id,
         record,
         &binding,
-        &payer,
+        facts,
+        checks,
+        evidence,
     )
     .await
 }
 
 /// Reserve, scan and settle for a funded intent; record the response for
-/// idempotent replay.
+/// idempotent replay, and build the decision record from the real job
+/// outcome (NEAR provider only).
+#[allow(clippy::too_many_arguments)]
 async fn run_paid_scan(
     state: &AppState,
     raw: &str,
@@ -727,11 +940,39 @@ async fn run_paid_scan(
     intent_id: &str,
     mut record: IntentRecord,
     binding: &Proof,
-    payer: &str,
+    facts: DecisionFacts,
+    mut checks: CheckPlan,
+    evidence: Option<aps_near::TransferEvidence>,
 ) -> Result<Response, Response> {
     let x402 = state.x402();
     let network = x402.config().network.clone();
+    let recording = state.provider_kind() == "near";
+    let deposit_key = format!("intent:{intent_id}");
+    let payer = facts
+        .payer
+        .clone()
+        .unwrap_or_else(|| binding.signer_id.clone());
     if record.attempts >= MAX_SCAN_ATTEMPTS {
+        if let (true, Some(found)) = (recording, &evidence) {
+            checks.unavailable("service.settlement", "attempt_limit");
+            let settlement = decision::settlement_evidence(
+                found,
+                JobSettlement {
+                    state: JobState::NotSet,
+                    job_id: None,
+                    report_hash: None,
+                    deposit_idempotency_key: Some(deposit_key),
+                },
+            );
+            checks.attach_receipt_evidence(&settlement.receipt_sha256);
+            decision::record_authorized(
+                state,
+                &facts,
+                checks,
+                settlement,
+                LifecycleState::Verified,
+            );
+        }
         return Err(ApiError::conflict(
             "attempt_limit",
             format!(
@@ -744,22 +985,50 @@ async fn run_paid_scan(
     let idem = format!("x402:{intent_id}:{}", record.attempts);
     let job = {
         let mut ledger = state.write_ledger().await;
-        let reservation = ledger
-            .reserve(
-                state.caller(),
-                &record.account,
-                state.scan_launcher().sku(),
-                record.amount,
-                &idem,
-            )
-            .map_err(|err| ApiError::from(err).into_response())?;
-        state
-            .register_job(&reservation.job_id)
-            .map_err(IntoResponse::into_response)?;
-        ledger
-            .start(&reservation.job_id)
-            .map_err(|err| ApiError::from(err).into_response())?;
-        reservation.job_id
+        match ledger.reserve(
+            state.caller(),
+            &record.account,
+            state.scan_launcher().sku(),
+            record.amount,
+            &idem,
+        ) {
+            Ok(reservation) => {
+                if let Err(err) = state.register_job(&reservation.job_id) {
+                    Err(err.into_response())
+                } else if let Err(err) = ledger.start(&reservation.job_id) {
+                    Err(ApiError::from(err).into_response())
+                } else {
+                    Ok(reservation.job_id)
+                }
+            }
+            Err(err) => Err(ApiError::from(err).into_response()),
+        }
+    };
+    let job = match job {
+        Ok(job) => job,
+        Err(response) => {
+            if let (true, Some(found)) = (recording, &evidence) {
+                checks.fail("service.settlement", "reservation_failed");
+                let settlement = decision::settlement_evidence(
+                    found,
+                    JobSettlement {
+                        state: JobState::NotSet,
+                        job_id: None,
+                        report_hash: None,
+                        deposit_idempotency_key: Some(deposit_key),
+                    },
+                );
+                checks.attach_receipt_evidence(&settlement.receipt_sha256);
+                decision::record_authorized(
+                    state,
+                    &facts,
+                    checks,
+                    settlement,
+                    LifecycleState::Verified,
+                );
+            }
+            return Err(response);
+        }
     };
 
     let outcome = state.scan_launcher().launch(raw).await;
@@ -777,6 +1046,26 @@ async fn run_paid_scan(
                 "envelope failed validation",
             )
             .await?;
+            if let (true, Some(found)) = (recording, &evidence) {
+                checks.fail("service.settlement", "envelope_invalid");
+                let settlement = decision::settlement_evidence(
+                    found,
+                    JobSettlement {
+                        state: JobState::Refunded,
+                        job_id: Some(job.to_string()),
+                        report_hash: None,
+                        deposit_idempotency_key: Some(deposit_key),
+                    },
+                );
+                checks.attach_receipt_evidence(&settlement.receipt_sha256);
+                decision::record_authorized(
+                    state,
+                    &facts,
+                    checks,
+                    settlement,
+                    LifecycleState::Verified,
+                );
+            }
             let joined: String = errors
                 .iter()
                 .map(|e| e.chars().take(120).collect::<String>())
@@ -793,6 +1082,26 @@ async fn run_paid_scan(
         }
         Err(err) => {
             release_job(state, &job, &mut record, intent_id, "scanner failure").await?;
+            if let (true, Some(found)) = (recording, &evidence) {
+                checks.fail("service.settlement", "scanner_failure");
+                let settlement = decision::settlement_evidence(
+                    found,
+                    JobSettlement {
+                        state: JobState::Refunded,
+                        job_id: Some(job.to_string()),
+                        report_hash: None,
+                        deposit_idempotency_key: Some(deposit_key),
+                    },
+                );
+                checks.attach_receipt_evidence(&settlement.receipt_sha256);
+                decision::record_authorized(
+                    state,
+                    &facts,
+                    checks,
+                    settlement,
+                    LifecycleState::Verified,
+                );
+            }
             return Err(ApiError::internal(format!(
                 "{}; the payment is retained - retry with the same PAYMENT-SIGNATURE",
                 crate::scan::bridge_failure_message(&err)
@@ -805,22 +1114,67 @@ async fn run_paid_scan(
     })?;
     let settlement = {
         let mut ledger = state.write_ledger().await;
-        ledger
-            .settle(&job, hash)
-            .map_err(|err| ApiError::from(err).into_response())?
+        match ledger.settle(&job, hash) {
+            Ok(settlement) => settlement,
+            Err(err) => {
+                if let (true, Some(found)) = (recording, &evidence) {
+                    checks.fail("service.settlement", "settlement_failed");
+                    let receipt_settlement = decision::settlement_evidence(
+                        found,
+                        JobSettlement {
+                            state: JobState::NotSet,
+                            job_id: Some(job.to_string()),
+                            report_hash: None,
+                            deposit_idempotency_key: Some(deposit_key),
+                        },
+                    );
+                    checks.attach_receipt_evidence(&receipt_settlement.receipt_sha256);
+                    decision::record_authorized(
+                        state,
+                        &facts,
+                        checks,
+                        receipt_settlement,
+                        LifecycleState::Verified,
+                    );
+                }
+                return Err(ApiError::from(err).into_response());
+            }
+        }
     };
     let amount = record.amount;
     let mut payment_response =
-        settlement_response(true, None, &binding.tx_hash, &network, Some(payer));
+        settlement_response(true, None, &binding.tx_hash, &network, Some(&payer));
     payment_response["amount"] = json!(amount.atomic().to_string());
     payment_response["extensions"] = json!({
         "aps-ledger": {
             "intentId": intent_id,
             "jobId": job.to_string(),
-            "reportHash": content_hash,
+            "reportHash": content_hash.clone(),
         }
     });
-    let body = json!({
+    let decision = if let (true, Some(found)) = (recording, &evidence) {
+        checks.pass("service.settlement");
+        let receipt_settlement = decision::settlement_evidence(
+            found,
+            JobSettlement {
+                state: JobState::Settled,
+                job_id: Some(job.to_string()),
+                report_hash: Some(content_hash.clone()),
+                deposit_idempotency_key: Some(deposit_key),
+            },
+        );
+        checks.attach_receipt_evidence(&receipt_settlement.receipt_sha256);
+        Some(decision::record_authorized(
+            state,
+            &facts,
+            checks,
+            receipt_settlement,
+            LifecycleState::Settled,
+        ))
+    } else {
+        None
+    };
+    let mut body = json!({
         "report": report,
         "settlement": SettlementJson::from(settlement),
         "payment": {
@@ -833,6 +1187,9 @@ async fn run_paid_scan(
             "job_id": job.to_string(),
         },
     });
+    if let Some(decision) = decision {
+        body["payment_decision"] = decision;
+    }
     record.settled = Some(Settled {
         request: request.clone(),
         body: body.clone(),

@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use aps_api::payment::Provider;
 use aps_api::x402::{decode_header, encode_header};
 use aps_api::{router, AppState};
+use aps_decision::{verify_record_bytes, DecisionSigner, TrustedKey};
 use aps_near::{NearConfig, NearProvider};
 use base64::Engine as _;
 use http_body_util::BodyExt;
@@ -979,4 +980,259 @@ async fn dev_only_routes_refuse_under_the_near_provider() {
     .await;
     assert_eq!(reply.status, 403, "{}", reply.body);
     assert_eq!(reply.body["error"]["code"], "dev_only_route");
+}
+
+// ----- payment decision records ----------------------------------------------
+
+/// A fixed signing seed so every test in this section can verify what the
+/// server signed. The key is test-only and never leaves the process.
+fn decision_signer() -> DecisionSigner {
+    DecisionSigner::from_seed([7u8; 32])
+}
+
+fn trusted(signer: &DecisionSigner) -> Vec<TrustedKey> {
+    vec![TrustedKey {
+        key_id: signer.key_id(),
+        public_key: signer.public_key_bytes(),
+    }]
+}
+
+fn near_state_with_signer(url: &str) -> AppState {
+    near_state(url).with_decision_signer(Some(decision_signer()))
+}
+
+fn verify_decision(record: &Value, signer: &DecisionSigner) -> aps_decision::VerificationReport {
+    let raw = serde_json::to_vec(record).expect("record bytes");
+    verify_record_bytes(&raw, &trusted(signer))
+}
+
+fn check<'a>(record: &'a Value, id: &str) -> &'a Value {
+    record["checks"]
+        .as_array()
+        .expect("checks")
+        .iter()
+        .find(|check| check["id"] == id)
+        .unwrap_or_else(|| panic!("missing check {id}"))
+}
+
+#[tokio::test]
+async fn a_paid_scan_carries_a_signed_decision_record() {
+    let (url, cell) = stub_server();
+    let signer = decision_signer();
+    let app = router(near_state_with_signer(&url));
+    let accepted = require(&app).await["accepts"][0].clone();
+    let memo = accepted["extra"]["memo"].as_str().unwrap().to_string();
+    let sig = signature(&accepted, "tx-paid");
+    store(&cell, transfer("tx-paid", GATEWAY, &memo, PRICE));
+
+    let paid = send(&app, "POST", "/v2/scan", Some(&sig), Some(envelope())).await;
+    assert_eq!(paid.status, 200, "{}", paid.body);
+    let record = &paid.body["payment_decision"];
+    assert!(
+        record.is_object(),
+        "a NEAR payment carries a decision record"
+    );
+    let report = verify_decision(record, &signer);
+    assert_eq!(report.overall, "valid_signature_consistent", "{report:?}");
+    assert_eq!(report.signature.state, "valid");
+
+    assert_eq!(record["decision"], "authorized");
+    assert_eq!(record["lifecycle"]["state"], "settled");
+    assert_eq!(record["payment"]["intent_id"], memo.as_str());
+    assert_eq!(record["payment"]["amount_atomic"], PRICE);
+    assert_eq!(report.settlement.job_state.as_deref(), Some("settled"));
+    assert_eq!(record["settlement"]["receipt"]["transaction"], "tx-paid");
+    assert_eq!(record["settlement"]["receipt"]["receiver"], GATEWAY);
+    assert_eq!(record["settlement"]["receipt"]["amount_atomic"], PRICE);
+    assert_eq!(record["settlement"]["receipt"]["memo"], memo.as_str());
+    assert_eq!(record["settlement"]["receipt"]["payer"], PAYER);
+    assert_eq!(check(record, "payment.receipt")["result"], "passed");
+    assert_eq!(check(record, "ledger.deposit")["result"], "passed");
+    assert_eq!(check(record, "service.settlement")["result"], "passed");
+    assert!(check(record, "payment.receipt")["evidence"].is_object());
+
+    // The record is retrievable by intent id, byte-identical.
+    let stored = send(
+        &app,
+        "GET",
+        &format!("/payment/intents/{memo}/decision"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(stored.status, 200, "{}", stored.body);
+    assert_eq!(&stored.body["decision"], record);
+
+    // A replay returns the same record, not a second one.
+    let replay = send(&app, "POST", "/v2/scan", Some(&sig), Some(envelope())).await;
+    assert_eq!(replay.status, 200);
+    assert_eq!(replay.body, paid.body);
+}
+
+#[tokio::test]
+async fn a_refused_payment_records_the_failed_check_and_the_observed_amount() {
+    let (url, cell) = stub_server();
+    let signer = decision_signer();
+    let app = router(near_state_with_signer(&url));
+    let accepted = require(&app).await["accepts"][0].clone();
+    let memo = accepted["extra"]["memo"].as_str().unwrap().to_string();
+    store(&cell, transfer("tx-short", GATEWAY, &memo, "999999"));
+
+    let reply = send(
+        &app,
+        "POST",
+        "/v2/scan",
+        Some(&signature(&accepted, "tx-short")),
+        Some(envelope()),
+    )
+    .await;
+    assert_eq!(reply.status, 402);
+    assert_eq!(
+        reply.header_json("payment-response")["errorReason"],
+        "amount_mismatch"
+    );
+    // A refusal does not fund: the record explains, it does not authorize.
+    assert_eq!(balances(&app).await["error"]["code"], "unknown_account");
+
+    let stored = send(
+        &app,
+        "GET",
+        &format!("/payment/intents/{memo}/decision"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(stored.status, 200, "{}", stored.body);
+    let record = &stored.body["decision"];
+    let report = verify_decision(record, &signer);
+    assert_eq!(report.overall, "valid_signature_consistent", "{report:?}");
+    assert_eq!(record["decision"], "rejected");
+    assert_eq!(record["reason_code"], "amount_mismatch");
+    assert_eq!(check(record, "payment.receipt")["result"], "passed");
+    assert_eq!(
+        check(record, "payment.amount_reconciliation")["result"],
+        "failed"
+    );
+    assert_eq!(
+        check(record, "payment.amount_reconciliation")["reason_code"],
+        "amount_mismatch"
+    );
+    assert_eq!(record["settlement"]["receipt"]["amount_atomic"], "999999");
+    assert_eq!(record["settlement"]["job"]["state"], "not_set");
+
+    // The same proof still fails: the record never becomes an input.
+    let again = send(
+        &app,
+        "POST",
+        "/v2/scan",
+        Some(&signature(&accepted, "tx-short")),
+        Some(envelope()),
+    )
+    .await;
+    assert_eq!(again.status, 402);
+    assert_eq!(
+        again.header_json("payment-response")["errorReason"],
+        "amount_mismatch"
+    );
+}
+
+#[tokio::test]
+async fn a_pending_payment_records_pending_without_a_settlement_claim() {
+    let (url, _cell) = stub_server();
+    let signer = decision_signer();
+    let app = router(near_state_with_signer(&url));
+    let accepted = require(&app).await["accepts"][0].clone();
+    let memo = accepted["extra"]["memo"].as_str().unwrap().to_string();
+
+    // The stub answers not-found while empty: the chain has nothing final.
+    let reply = send(
+        &app,
+        "POST",
+        "/v2/scan",
+        Some(&signature(&accepted, "tx-pending")),
+        Some(envelope()),
+    )
+    .await;
+    assert_eq!(reply.status, 402);
+    assert_eq!(
+        reply.header_json("payment-response")["errorReason"],
+        "settlement_pending"
+    );
+
+    let stored = send(
+        &app,
+        "GET",
+        &format!("/payment/intents/{memo}/decision"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(stored.status, 200, "{}", stored.body);
+    let record = &stored.body["decision"];
+    let report = verify_decision(record, &signer);
+    assert_eq!(report.overall, "valid_signature_consistent", "{report:?}");
+    assert_eq!(record["decision"], "pending");
+    assert_eq!(record["lifecycle"]["state"], "pending");
+    assert!(record["settlement"].is_null());
+    assert_eq!(check(record, "payment.receipt")["result"], "unavailable");
+    assert_eq!(
+        check(record, "payment.receipt")["reason_code"],
+        "settlement_pending"
+    );
+}
+
+#[tokio::test]
+async fn without_a_key_the_record_is_unsigned_and_never_verified() {
+    let (url, cell) = stub_server();
+    // No signer configured.
+    let app = router(near_state(&url));
+    let accepted = require(&app).await["accepts"][0].clone();
+    let memo = accepted["extra"]["memo"].as_str().unwrap().to_string();
+    store(&cell, transfer("tx-paid", GATEWAY, &memo, PRICE));
+    let paid = send(
+        &app,
+        "POST",
+        "/v2/scan",
+        Some(&signature(&accepted, "tx-paid")),
+        Some(envelope()),
+    )
+    .await;
+    assert_eq!(paid.status, 200, "{}", paid.body);
+    let record = &paid.body["payment_decision"];
+    assert!(record["signature"].is_null());
+    assert_eq!(record["signature_note"], "signing_key_unavailable");
+    let raw = serde_json::to_vec(record).expect("bytes");
+    let report = verify_record_bytes(&raw, &[]);
+    assert_eq!(report.overall, "unsigned");
+}
+
+#[tokio::test]
+async fn the_decision_endpoint_answers_unknown_intents_and_missing_records() {
+    let (url, _cell) = stub_server();
+    let app = router(near_state_with_signer(&url));
+
+    let unknown = send(
+        &app,
+        "GET",
+        "/payment/intents/aps2_nobody/decision",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(unknown.status, 404);
+    assert_eq!(unknown.body["error"]["code"], "unknown_intent");
+
+    // A fresh requirement exists but no decision has been made yet.
+    let accepted = require(&app).await["accepts"][0].clone();
+    let memo = accepted["extra"]["memo"].as_str().unwrap();
+    let missing = send(
+        &app,
+        "GET",
+        &format!("/payment/intents/{memo}/decision"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(missing.status, 404);
+    assert_eq!(missing.body["error"]["code"], "unknown_decision");
 }

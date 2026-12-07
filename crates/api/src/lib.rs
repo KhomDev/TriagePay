@@ -17,6 +17,7 @@
 //!   adapter (verification-only, on-chain deposit verification) activates
 //!   only through explicit environment configuration.
 
+mod decision;
 mod dto;
 mod error;
 mod handlers;
@@ -77,6 +78,8 @@ pub struct AppState {
     intent_accounts: payment::IntentAccounts,
     /// x402 transport state: issued requirements and claimed proofs.
     x402: Arc<x402::X402State>,
+    /// Payment decision records (unsigned unless a signing key is set).
+    decisions: Arc<decision::DecisionRecorder>,
 }
 
 impl AppState {
@@ -131,7 +134,20 @@ impl AppState {
             scan: Arc::new(launcher),
             payment: Arc::new(tokio::sync::Mutex::new(provider)),
             intent_accounts: Arc::new(RwLock::new(HashMap::new())),
+            decisions: Arc::new(decision::DecisionRecorder::new(None)),
         }
+    }
+
+    /// Configure the decision-record signer. `None` keeps records unsigned
+    /// (they say so); signing never affects whether a payment is allowed.
+    pub fn with_decision_signer(mut self, signer: Option<aps_decision::DecisionSigner>) -> Self {
+        self.decisions = Arc::new(decision::DecisionRecorder::new(signer));
+        self
+    }
+
+    /// The decision-record store.
+    pub(crate) fn decision_recorder(&self) -> &decision::DecisionRecorder {
+        &self.decisions
     }
 
     /// Compatibility constructor with an explicit scanner launcher.
@@ -362,6 +378,10 @@ pub fn router(state: AppState) -> axum::Router {
         .route("/jobs/{job_id}/scan", post(scan::scan_job))
         .route("/payment/intents", post(payment::create_intent))
         .route("/payment/intents/{intent_id}", get(payment::get_intent))
+        .route(
+            "/payment/intents/{intent_id}/decision",
+            get(payment::get_decision),
+        )
         .route(
             "/payment/intents/{intent_id}/observations",
             post(payment::observe_intent),
