@@ -399,11 +399,6 @@ function minBig(a, b) {
   return BigInt(a) < BigInt(b) ? BigInt(a) : BigInt(b);
 }
 
-/**
- * The policy a restore re-signs: the chain's current caps and payees,
- * never looser than the committed config. Restoring re-activates the
- * agent; it must not undo an owner's tightening (red-team RT-04).
- */
 export function restorePolicy(config, agent) {
   const committed = (config.policy.payees || []).map(String);
   if (!agent) {
@@ -516,7 +511,6 @@ export function chainView(config, signed) {
 
 const YOCTO_PER_NEAR = 10n ** 24n;
 
-/** The allowance floor in yoctoNEAR (TRIAGEPAY_ALLOWANCE_FLOOR_NEAR, default 0.05). */
 export function allowanceFloor(env = process.env) {
   const raw = String(env.TRIAGEPAY_ALLOWANCE_FLOOR_NEAR || "0.05").trim();
   const match = /^(\d+)(?:\.(\d{1,24}))?$/.exec(raw);
@@ -525,13 +519,6 @@ export function allowanceFloor(env = process.env) {
   return BigInt(match[1]) * YOCTO_PER_NEAR + BigInt(fraction || "0");
 }
 
-/**
- * Refuse to sign with the agent key once its on-chain gas allowance is at
- * the floor. This is read from the chain on every attempt, so it holds
- * across serverless instances and does not depend on the indexer that the
- * daily attempt count uses (red-team RT-06). The allowance is the demo's
- * real, irreplaceable budget.
- */
 export async function assertAllowanceAboveFloor(config, env = process.env) {
   let keysOnChain;
   try {
@@ -885,14 +872,6 @@ export async function decideReview(action, paymentId, request) {
   }
 }
 
-/**
- * A public visitor may approve a held payment only when it pays the
- * committed allowlisted payee within the committed per-call cap. Any other
- * held payment (an unknown payee the wallet held for review) needs the
- * owner's token. Rejecting is always allowed: it moves no funds.
- * Red-team RT-02: otherwise the caller who queued an injected payment
- * could also approve it with the server's owner key.
- */
 export function assertPublicApproval(config, row, request, env = process.env) {
   if (!row) {
     throw new DemoError("not_pending", "That payment is not waiting for review.", 404);
@@ -915,15 +894,8 @@ export function assertPublicApproval(config, row, request, env = process.env) {
   }
 }
 
-/** Holds the page keeps waiting, newest first. Older ones are rejected. */
 export const KEEP_HOLDS = 2;
 
-/**
- * Which held payments to reject so the review queue never fills up for the
- * next visitor: every hold from an earlier UTC day, and every hold beyond
- * the newest KEEP_HOLDS. Pending rows carry no timestamp, only an id (which
- * grows) and the UTC day index. Rejecting moves no funds.
- */
 export function staleHolds(pending, nowMs = Date.now(), keep = KEEP_HOLDS) {
   const today = Math.floor(nowMs / 86_400_000);
   const rows = (pending || [])
@@ -935,7 +907,6 @@ export function staleHolds(pending, nowMs = Date.now(), keep = KEEP_HOLDS) {
     .map((row) => String(row.payment_id));
 }
 
-/** Reject stale holds in one owner transaction. Returns the ids rejected. */
 export async function clearStaleHolds(config, keys, nowMs = Date.now()) {
   const review = await readReview(config);
   if (!review.supported) return [];

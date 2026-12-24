@@ -1,5 +1,3 @@
-"""ScanReport and canonical content hashing for the public response."""
-
 import hashlib
 import json
 from dataclasses import asdict, dataclass, field
@@ -8,7 +6,6 @@ from .normalize import NormalizedEnvelope
 
 
 def compute_content_hash(normalized_envelope: NormalizedEnvelope) -> str:
-    """sha256 hex of the canonical JSON of the normalized envelope dict."""
     payload = asdict(normalized_envelope)
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -16,8 +13,6 @@ def compute_content_hash(normalized_envelope: NormalizedEnvelope) -> str:
 
 @dataclass
 class ScanReport:
-    """Public outcome of one scan. Never echoes the raw envelope."""
-
     decision: str
     confidence_band: str
     missing_evidence: list = field(default_factory=list)
@@ -29,7 +24,6 @@ class ScanReport:
     contains_embedded_instructions: bool = False
 
     def to_public_json(self) -> dict:
-        """Return exactly the nine public report fields."""
         return {
             "decision": self.decision,
             "confidence_band": self.confidence_band,

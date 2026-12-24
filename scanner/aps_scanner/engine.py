@@ -1,5 +1,3 @@
-"""Pipeline: schema validation, normalization, gates, decision matrix."""
-
 from .gates import GateStatus, run_gates
 from .normalize import normalize_envelope
 from .report import ScanReport, compute_content_hash
@@ -20,11 +18,6 @@ CONFIDENCE_LOW = "low"
 
 
 class ScanInputError(ValueError):
-    """Raised when the envelope fails schema validation.
-
-    Carries the list of validation errors; the API layer maps it to a 400.
-    """
-
     def __init__(self, errors):
         super().__init__("; ".join(errors) if errors else "invalid envelope")
         self.errors = list(errors)
@@ -35,13 +28,6 @@ def scan(
     ruleset_version: str = None,
     ruleset: dict = None,
 ) -> ScanReport:
-    """Scan one finding envelope deterministically. Same input, same report.
-
-    The gates execute from the compiled ruleset (the bundled default
-    unless one is passed); the report stamps the ruleset id and the
-    payload hash so every decision is reproducible against the exact
-    ruleset that produced it.
-    """
     errors = envelope.validate()
     if errors:
         raise ScanInputError(errors)

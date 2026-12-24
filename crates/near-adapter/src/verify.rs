@@ -1,42 +1,3 @@
-//! Receipt-level payment verification.
-//!
-//! A NEAR payment is a tree of receipts. A direct `ft_transfer` signed by
-//! the payer executes in one receipt on the token contract; a payment
-//! made through a policy-wallet contract arrives as a cross-contract
-//! receipt whose predecessor is the wallet. Inspecting only the
-//! transaction's top-level actions therefore rejects wallet payments,
-//! and trusting any `EVENT_JSON` log accepts forgeries. This module
-//! verifies the token contract's own NEP-141 transfer event inside the
-//! finalized receipt tree instead.
-//!
-//! A payment confirms an intent only when ALL of these hold:
-//!
-//! 1. the transaction is final (`final_execution_status == FINAL` when
-//!    reported) and its top-level status is `SuccessValue`;
-//! 2. a receipt reachable from the transaction was executed by the
-//!    intent's asset contract (`executor_id == asset`), and that
-//!    receipt's own status is a success;
-//! 3. that receipt's body (from `receipts`) carries a `FunctionCall`
-//!    named `ft_transfer` with exactly 1 yoctoNEAR attached, and no
-//!    `ft_transfer_call` (whose amount the token may refund later);
-//! 4. its logs contain exactly one parseable NEP-297 `nep141`
-//!    `ft_transfer` event entry with `new_owner_id == gateway` and
-//!    `memo == intent_id`, whose `amount` parses as u128.
-//!
-//! Logs written under any other executor are ignored: any contract can
-//! log a perfect-looking `EVENT_JSON` line, and only code running as the
-//! token account can write one under the token's executor id. That
-//! binding is the spoof-resistance property.
-//!
-//! The predecessor is deliberately not constrained: the payer itself
-//! (direct transfer) and a policy-wallet contract (`pay`) both verify.
-//! The event's `old_owner_id` is recorded as the payer; it is evidence,
-//! not authorization.
-//!
-//! An intent is funded by at most one transfer. A second matching
-//! transfer, in the same transaction or another one, becomes an orphan
-//! deposit for operator-approved refund, never extra credit.
-
 use std::collections::{HashMap, HashSet};
 
 use aps_payment::{DepositIntent, ProviderError};
@@ -47,37 +8,21 @@ use crate::rpc::{
     NearRpc, OutcomeStatus, ReceiptOutcome, ReceiptView, TxAction, TxOutcome, TxStatus,
 };
 
-/// Prefix of a NEP-297 event log line.
 pub const EVENT_PREFIX: &str = "EVENT_JSON:";
 
-/// Facts about the token receipt that funded an intent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TransferEvidence {
-    /// The transaction hash the payer presented.
     pub tx_hash: String,
-    /// The token receipt carrying the funding event.
     pub receipt_id: String,
-    /// Always the asset contract (the executor binding).
     pub executor_id: String,
-    /// Who sent the token receipt: the payer for a direct transfer, the
-    /// wallet contract for a policy-wallet payment.
     pub predecessor_id: String,
-    /// The event's `old_owner_id`: the account whose tokens moved.
     pub payer_id: String,
-    /// The event's `new_owner_id` (the gateway).
     pub receiver_id: String,
-    /// Unix seconds of the block the token receipt executed in, when the
-    /// node returned it. Decides expiry by when the payment landed, not by
-    /// when it was presented (red-team P-06).
     pub block_time_unix: Option<u64>,
-    /// The event's `amount`, in atomic units.
     pub amount_atomic: String,
-    /// The event's `memo` (the intent id).
     pub memo: String,
 }
 
-/// A transfer that matched an intent's gateway and memo but did not fund
-/// it. Orphans are refunded only by an operator-approved transfer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrphanTransfer {
     pub tx_hash: String,
@@ -87,12 +32,9 @@ pub struct OrphanTransfer {
     pub reason: String,
 }
 
-/// The full result of a receipt-level check: the typed verification plus
-/// the evidence behind a confirmation and any orphaned transfers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReceiptCheck {
     pub verification: Verification,
-    /// Present exactly when `verification` is `Confirmed`.
     pub evidence: Option<TransferEvidence>,
     pub orphans: Vec<OrphanTransfer>,
 }
@@ -107,7 +49,6 @@ impl ReceiptCheck {
     }
 }
 
-/// One `data` entry of a NEP-141 `ft_transfer` event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FtTransferEvent {
     pub old_owner_id: String,
@@ -116,10 +57,6 @@ pub struct FtTransferEvent {
     pub memo: Option<String>,
 }
 
-/// Parse every NEP-141 `ft_transfer` event entry in a list of log lines.
-/// Lines that are not `EVENT_JSON`, not `nep141`, not `ft_transfer`, or
-/// not parseable are skipped. `data` is an array: one line may carry
-/// several transfers.
 pub fn ft_transfer_events(logs: &[String]) -> Vec<FtTransferEvent> {
     let mut events = Vec::new();
     for line in logs {
@@ -157,10 +94,6 @@ pub fn ft_transfer_events(logs: &[String]) -> Vec<FtTransferEvent> {
     events
 }
 
-/// Receipt outcomes reachable from the transaction, in depth-first
-/// pre-order from the transaction's root receipts (children in
-/// `receipt_ids` order). Falls back to the node's order when the root
-/// list is absent.
 fn reachable_receipts(outcome: &TxOutcome) -> Vec<&ReceiptOutcome> {
     let by_id: HashMap<&str, &ReceiptOutcome> = outcome
         .receipts_outcome
@@ -320,9 +253,6 @@ fn orphan_of(evidence: &TransferEvidence, reason: &str) -> OrphanTransfer {
     }
 }
 
-/// Verify a fetched transaction outcome against an intent. Pure: the same
-/// outcome always yields the same check, so recorded fixtures exercise
-/// exactly the live decision path.
 pub fn check_outcome(intent: &DepositIntent, outcome: &TxOutcome) -> ReceiptCheck {
     if let Some(level) = &outcome.final_execution_status {
         if level != "FINAL" {
@@ -421,12 +351,6 @@ pub fn check_outcome(intent: &DepositIntent, outcome: &TxOutcome) -> ReceiptChec
     }
 }
 
-/// Fetch a hinted transaction with its receipt tree and check it against
-/// an intent. Blocking (one or two RPC round-trips): the API layer runs
-/// it on the blocking thread pool.
-///
-/// Not found and timeout answers map to `NotFinalYet`; any other RPC
-/// failure is `ProviderUnavailable`.
 pub fn verify_tx_receipts(
     rpc: NearRpc,
     intent: &DepositIntent,

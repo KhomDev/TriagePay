@@ -1,16 +1,3 @@
-//! Ed25519 signing for decision records.
-//!
-//! The key is a 32-byte seed read from `APS_DECISION_SIGNING_KEY` (hex) or
-//! supplied by a caller. It is never logged, never serialized into a
-//! record, and never written by this crate. A process without a key still
-//! produces records; they carry `signature: null` and a `signature_note`,
-//! and the verifier reports them as unsigned, never as verified.
-//!
-//! The signature covers the canonical bytes of the record with its
-//! `signature` member set to `null` ([`DecisionRecord::signing_value`]).
-//! The public key travels in the record for convenience; a verifier
-//! accepts a signature only under a trusted key it was given out of band.
-
 use std::fmt;
 
 use ed25519_dalek::{Signer as _, SigningKey};
@@ -20,19 +7,13 @@ use crate::canonical;
 use crate::hex;
 use crate::record::{DecisionRecord, Signature};
 
-/// The only signature algorithm this profile defines.
 pub const ALGORITHM: &str = "ed25519";
-/// Environment variable holding the 32-byte hex signing seed.
 pub const ENV_SIGNING_KEY: &str = "APS_DECISION_SIGNING_KEY";
 
-/// A signing-key problem. The messages never contain key material.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignerError {
-    /// The seed is not 32 bytes of lowercase hex.
     MalformedSeed,
-    /// The environment value is not valid UTF-8.
     MalformedKey,
-    /// A record could not be serialized or canonicalized.
     Encoding,
 }
 
@@ -52,7 +33,6 @@ impl fmt::Display for SignerError {
 
 impl std::error::Error for SignerError {}
 
-/// A loaded signing key. `Debug` prints the public key only.
 #[derive(Clone)]
 pub struct DecisionSigner {
     key: SigningKey,
@@ -68,21 +48,17 @@ impl fmt::Debug for DecisionSigner {
 }
 
 impl DecisionSigner {
-    /// Load a signer from a raw 32-byte seed.
     pub fn from_seed(seed: [u8; 32]) -> Self {
         Self {
             key: SigningKey::from_bytes(&seed),
         }
     }
 
-    /// Load a signer from a 32-byte lowercase hex seed.
     pub fn from_seed_hex(text: &str) -> Result<Self, SignerError> {
         let seed = hex::decode_array::<32>(text.trim()).map_err(|_| SignerError::MalformedSeed)?;
         Ok(Self::from_seed(seed))
     }
 
-    /// Load a signer from [`ENV_SIGNING_KEY`]: `Ok(None)` when the
-    /// variable is unset or empty, an error when it is set but malformed.
     pub fn from_env() -> Result<Option<Self>, SignerError> {
         match std::env::var(ENV_SIGNING_KEY) {
             Err(std::env::VarError::NotPresent) => Ok(None),
@@ -92,24 +68,18 @@ impl DecisionSigner {
         }
     }
 
-    /// The 32-byte public key.
     pub fn public_key_bytes(&self) -> [u8; 32] {
         self.key.verifying_key().to_bytes()
     }
 
-    /// The public key as lowercase hex.
     pub fn public_key_hex(&self) -> String {
         hex::encode(&self.public_key_bytes())
     }
 
-    /// The short key id: the first 8 bytes of SHA-256 of the public key.
     pub fn key_id(&self) -> String {
         key_id_for(&self.public_key_bytes())
     }
 
-    /// Sign a record in place. Sets `signature` and clears
-    /// `signature_note` on success; on failure the record is left
-    /// unsigned and the caller must set `signature_note`.
     pub fn sign_record(&self, record: &mut DecisionRecord) -> Result<(), SignerError> {
         record.signature = None;
         record.signature_note = None;
@@ -126,7 +96,6 @@ impl DecisionSigner {
     }
 }
 
-/// Key id of a raw ed25519 public key: first 8 bytes of its SHA-256.
 pub fn key_id_for(public_key: &[u8; 32]) -> String {
     hex::encode(&Sha256::digest(public_key)[..8])
 }

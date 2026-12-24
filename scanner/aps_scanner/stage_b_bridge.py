@@ -1,13 +1,3 @@
-"""Locate the triage-model package and build the configured Stage B judge.
-
-The scanner never depends on triage-model at import time. Only the
-``triage.v2`` SKU reaches this module. The package is found through
-APS_TRIAGE_MODEL_DIR or the sibling ``triage-model/`` directory of this
-checkout. When it cannot be imported, or no model is configured (no live
-switch and no cassette directory), the judge reports Stage B as
-"unavailable", which the combiner treats as needs_evidence (fail closed).
-"""
-
 import os
 import pathlib
 import sys

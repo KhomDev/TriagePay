@@ -1,4 +1,12 @@
-"""Offline x402 walkthrough against a local API with the mock provider.
+import argparse
+import base64
+import json
+import pathlib
+import sys
+import urllib.error
+import urllib.request
+
+CLI_DESCRIPTION = """Offline x402 walkthrough against a local API with the mock provider.
 
 Start the API in one terminal (no keys, no chain):
 
@@ -22,14 +30,6 @@ verifies the token contract's receipt, is docs/demo/transcript-2026-11-11.md.
 
 Standard library only.
 """
-
-import argparse
-import base64
-import json
-import pathlib
-import sys
-import urllib.error
-import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -56,7 +56,7 @@ def header(headers, name):
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION.splitlines()[0])
     parser.add_argument("--api", default="http://127.0.0.1:8080")
     parser.add_argument("--envelope", default=str(ROOT / "demo" / "envelope.json"))
     options = parser.parse_args()

@@ -1,12 +1,3 @@
-"""Model backends: live, scripted (offline tests), cassette replay, recording.
-
-Every backend has ``complete(messages, *, model_id, response_schema) ->
-Completion``. Cassettes are keyed by the sha256 of the canonical request
-(model id, messages, schema) and store only that digest, the model id and
-the reply content, never the request text. Only synthetic or
-public-benchmark inputs may be recorded.
-"""
-
 import hashlib
 import json
 import pathlib
@@ -32,11 +23,6 @@ class LiveBackend:
 
 
 class ScriptedBackend:
-    """Offline fake model: replies come from a list (in order) or a callable.
-
-    A reply that is an Exception instance is raised instead of returned.
-    """
-
     def __init__(self, replies):
         self._replies = replies if callable(replies) else list(replies)
         self.calls = []
@@ -57,8 +43,6 @@ class ScriptedBackend:
 
 
 class CassetteBackend:
-    """Replay-only backend over a cassette directory (a miss fails closed)."""
-
     def __init__(self, directory):
         self.directory = pathlib.Path(directory)
 
@@ -81,8 +65,6 @@ class CassetteBackend:
 
 
 class RecordingBackend:
-    """Wraps another backend and writes each reply as a cassette."""
-
     def __init__(self, inner, directory):
         self.inner = inner
         self.replay = CassetteBackend(directory)

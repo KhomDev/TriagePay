@@ -1,5 +1,3 @@
-"""Shared synthetic v2 envelopes and scripted Stage B judges for tests."""
-
 import hashlib
 
 from aps_scanner.envelope_v2 import FindingEnvelopeV2

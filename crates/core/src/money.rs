@@ -1,29 +1,18 @@
-//! Integer money. No floats, ever.
-//!
-//! All amounts are u128 atomic units. The default settlement asset uses six
-//! decimals; parsing and formatting always carry the decimal width so a
-//! six-decimal amount can never silently masquerade as an eight-decimal one.
-
 use crate::error::CoreError;
 use std::str::FromStr;
 
-/// Decimals of the settlement asset in the default configuration.
 pub const SETTLEMENT_DECIMALS: u32 = 6;
 
-/// An amount of money in atomic integer units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct Amount(u128);
 
 impl Amount {
-    /// The zero amount.
     pub const ZERO: Amount = Amount(0);
 
-    /// Construct from raw atomic units.
     pub const fn from_atomic(units: u128) -> Self {
         Amount(units)
     }
 
-    /// Construct from whole units at the given decimal width.
     pub fn from_whole_units(whole: u64, decimals: u32) -> Result<Self, CoreError> {
         let scale = 10u128.checked_pow(decimals).ok_or(CoreError::Overflow)?;
         let units = u128::from(whole)
@@ -32,12 +21,10 @@ impl Amount {
         Ok(Amount(units))
     }
 
-    /// Raw atomic units.
     pub const fn atomic(self) -> u128 {
         self.0
     }
 
-    /// Checked addition.
     pub fn checked_add(self, rhs: Amount) -> Result<Amount, CoreError> {
         self.0
             .checked_add(rhs.0)
@@ -45,8 +32,6 @@ impl Amount {
             .ok_or(CoreError::Overflow)
     }
 
-    /// Checked subtraction. Underflow is reported as Overflow; the ledger
-    /// checks funds sufficiency before subtracting.
     pub fn checked_sub(self, rhs: Amount) -> Result<Amount, CoreError> {
         self.0
             .checked_sub(rhs.0)
@@ -54,13 +39,10 @@ impl Amount {
             .ok_or(CoreError::Overflow)
     }
 
-    /// True when the amount is exactly zero.
     pub const fn is_zero(self) -> bool {
         self.0 == 0
     }
 
-    /// Format as a plain decimal string, for example 1.500000 at six
-    /// decimals. Display helper only: keep atomic units on all hot paths.
     pub fn format(self, decimals: u32) -> String {
         let factor = 10u128.pow(decimals);
         let whole = self.0 / factor;
@@ -83,13 +65,11 @@ impl Amount {
 impl FromStr for Amount {
     type Err = CoreError;
 
-    /// Parse a non-negative decimal string at settlement decimals.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         parse_decimal(s, SETTLEMENT_DECIMALS)
     }
 }
 
-/// Parse a non-negative decimal string at an explicit decimal width.
 pub fn parse_decimal(s: &str, decimals: u32) -> Result<Amount, CoreError> {
     let trimmed = s.trim();
     if trimmed.is_empty() {

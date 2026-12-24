@@ -1,5 +1,3 @@
-"""rules-v1.public: schema 2 compile, byte stability, and fail-closed checks."""
-
 import copy
 import json
 import pathlib

@@ -1,5 +1,3 @@
-"""Envelope v2: limits, the v1 -> v2 mapping, the benchmark-row mapping."""
-
 import dataclasses
 
 import pytest

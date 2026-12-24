@@ -30,7 +30,6 @@ export async function runCore(config, route, body, fetchImpl = fetch) {
   return { status: 503, body: { error: "CORE_UNAVAILABLE" } };
 }
 
-/** Names whose reported pin differs from the expected one (missing counts). */
 export function pinDrift(expected, reported) {
   const got = reported && typeof reported === "object" ? reported : {};
   return Object.keys(expected).filter((name) => String(got[name]) !== expected[name]);

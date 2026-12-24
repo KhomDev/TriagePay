@@ -1,14 +1,3 @@
-//! Concurrency integration tests for the HTTP API.
-//!
-//! Every test drives genuinely concurrent requests through the one-shot
-//! router (one ledger per test, cloned per request) and asserts the
-//! invariants that make the threat model's "API concurrency tests" row
-//! literally true: races on the same credit are serialized by the
-//! single-writer ledger, idempotency collapses concurrent duplicates into
-//! exactly one money movement, and concurrent scans of one job settle
-//! exactly once. No test sleeps or depends on wall-clock timing: every
-//! outcome is forced by the ledger's own atomicity, not by delays.
-
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
@@ -18,7 +7,6 @@ use tower::ServiceExt;
 
 use aps_api::{router, AppState};
 
-/// One USDC (6 decimals) in atomic units.
 const ONE_UNIT: &str = "1000000";
 
 fn app() -> axum::Router {
@@ -88,7 +76,6 @@ async fn fund(app: axum::Router, account: &str, atomic: &str, key: &str) {
     assert_eq!(status, StatusCode::CREATED, "deposit failed: {body}");
 }
 
-/// Reserve one USDC for a fresh job and move it to Running.
 async fn running_job(app: axum::Router, account: &str, key: &str) -> String {
     let (status, body) = post(
         app.clone(),
@@ -114,7 +101,6 @@ async fn balances(app: axum::Router, account: &str) -> Value {
     body
 }
 
-/// The atomic-units string of a nested `{atomic, decimal}` field.
 fn atomic_of(body: &Value, field: &str) -> String {
     body[field]["atomic"]
         .as_str()
@@ -128,8 +114,6 @@ fn error_code(body: &Value) -> &str {
         .unwrap_or_else(|| panic!("no error code: {body}"))
 }
 
-/// A valid finding envelope, shaped like the scanner-discovery fixtures
-/// in `scan_flow.rs`.
 fn strong_envelope() -> Value {
     json!({
         "title": "Rounding drain in vault share accounting",
@@ -148,9 +132,6 @@ fn strong_envelope() -> Value {
     })
 }
 
-/// Ten concurrent reservations race for five units of credit: the ledger
-/// must let exactly five win, refuse the other five with 422, and leave
-/// the account fully conserved.
 #[tokio::test]
 async fn reservation_race_locks_exactly_the_funded_credit() {
     let app = app();
@@ -214,9 +195,6 @@ async fn reservation_race_locks_exactly_the_funded_credit() {
     assert_eq!(atomic_of(&final_balances, "refunded_total"), "0");
 }
 
-/// Eight concurrent polls of one payment intent: every poll answers 200
-/// and may report the funding receipt, but the ledger credits the intent
-/// amount exactly once.
 #[tokio::test]
 async fn concurrent_double_poll_funding_credits_exactly_once() {
     let app = app();
@@ -272,9 +250,6 @@ async fn concurrent_double_poll_funding_credits_exactly_once() {
     assert_eq!(atomic_of(&final_balances, "settled_total"), "0");
 }
 
-/// Eight concurrent deposits sharing one idempotency key and payload:
-/// one writer wins, the other seven replay the recorded receipt, and the
-/// account is credited exactly once.
 #[tokio::test]
 async fn concurrent_same_key_deposit_credits_exactly_once() {
     let app = app();
@@ -324,10 +299,6 @@ async fn concurrent_same_key_deposit_credits_exactly_once() {
     assert_eq!(atomic_of(&final_balances, "reserved"), "0");
 }
 
-/// Two concurrent scans of one Running job: both may complete the scanner
-/// run, but exactly one settles. The loser either replays the first
-/// settlement (200, no money moved) or is cleanly rejected (409). The
-/// account is never charged twice.
 #[tokio::test]
 async fn concurrent_scan_settles_exactly_once() {
     let app = app();

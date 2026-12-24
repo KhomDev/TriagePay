@@ -1,16 +1,3 @@
-//! Sandbox tests for the wallet factory.
-//!
-//! The factory embeds the optimized policy-wallet wasm and deploys a copy
-//! onto each wallet. The stake quoted by `get_create_cost` covers that
-//! code, the initial state, and a working balance. `close` returns it.
-//!
-//! Prerequisite: release wasm for both contracts.
-//!
-//! ```text
-//! cargo build -p policy-wallet -p wallet-factory --target wasm32-unknown-unknown --release
-//! cargo test -p sandbox-tests --test factory
-//! ```
-
 use near_workspaces::operations::Function;
 use near_workspaces::result::ExecutionFinalResult;
 use near_workspaces::types::{Gas, KeyType, NearToken, SecretKey};

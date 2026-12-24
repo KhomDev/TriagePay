@@ -37,18 +37,6 @@ function worst(reasons) {
   return "allow";
 }
 
-/**
- * @param {object} facts
- * @param {string} facts.accountId
- * @param {boolean} facts.exists
- * @param {string|null} facts.codeHash base58 code hash from view_account
- * @param {number|null} facts.createdAtMs
- * @param {number} facts.nowMs
- * @param {string[]} facts.allowlist
- * @param {string[]} facts.flagged
- * @param {string[]} facts.verifiedCodeHashes
- * @param {number} [facts.newAccountWindowMs]
- */
 export function classifyPayee(facts) {
   const accountId = String(facts.accountId || "");
   const allow = new Set((facts.allowlist || []).map(String));
@@ -92,11 +80,6 @@ export function classifyPayee(facts) {
   return { verdict, reasons };
 }
 
-/**
- * Amount check against the same limits the contract enforces.
- * `spentToday` and `dailyMax` are optional; omitted means the daily
- * total is left to the chain.
- */
 export function classifyAmount(facts) {
   const amount = BigInt(facts.amount);
   const perCall = BigInt(facts.perCallMax);

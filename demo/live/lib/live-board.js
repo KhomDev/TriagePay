@@ -38,11 +38,6 @@ export async function peekTape(timeoutMs = 900) {
   }
 }
 
-/**
- * Add the payee and the refusal code to ticker rows that lack them, read
- * from each transaction. Reads are cached per process and the whole step
- * is time-boxed, so the page never waits on the chain for its ticker.
- */
 export async function enrichTape(rows, budgetMs = 1200) {
   const list = Array.isArray(rows) ? rows : [];
   const sides = new Map(SIDES.map((side) => [side.network, side]));

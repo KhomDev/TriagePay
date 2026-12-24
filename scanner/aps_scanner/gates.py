@@ -1,13 +1,3 @@
-"""The deterministic gates, executed from the compiled ruleset.
-
-Each gate_* function keeps its historical name and signature (a
-NormalizedEnvelope in, a GateResult out) so tests and callers are stable;
-the logic itself is data-driven: the record comes from the bundled ruleset
-artifact and is evaluated by aps_scanner.ruleset. Fail-closed: a missing
-gate record or an unknown evaluator raises RulesetError and the scan
-refuses to run.
-"""
-
 from dataclasses import dataclass
 from enum import Enum
 
@@ -51,7 +41,6 @@ _RECORDS = {}
 
 
 def _record(gate_id: str):
-    """The gate record for a stable public gate id (fail closed)."""
     if not _RECORDS:
         for record in default_ruleset()["gates"]:
             _RECORDS[record["id"]] = record
@@ -115,12 +104,6 @@ GATES = (
 
 
 def run_gates(env: NormalizedEnvelope, ruleset: dict = None) -> list:
-    """Run the ruleset's gates, in its order, against the envelope.
-
-    Fully data-driven: the records come from the passed ruleset (the
-    bundled default when absent); every result is built from the record
-    itself, so a custom ruleset changes both execution and outcomes.
-    """
     active = ruleset if ruleset is not None else default_ruleset()
     results = []
     for record in active["gates"]:

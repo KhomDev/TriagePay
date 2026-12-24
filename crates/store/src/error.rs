@@ -1,41 +1,36 @@
-//! Typed store errors. No panics on any open or mutation path.
-
 use std::fmt;
 
 use aps_core::CoreError;
 
-/// Every failure the store can produce.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreError {
-    /// The ledger core rejected the operation. Nothing was journaled.
     Core(CoreError),
-    /// The backing database failed.
     Backend(String),
-    /// The hash chain does not verify at this sequence number.
-    ChainBroken { seq: u64, reason: String },
-    /// A row decoded to something that is not a valid event.
-    Corrupt { seq: u64, reason: String },
-    /// Replaying an event produced a different outcome than the one
-    /// recorded when it was first applied.
-    ReplayDivergence { seq: u64, reason: String },
-    /// A snapshot does not match the verified chain.
-    SnapshotMismatch { seq: u64, reason: String },
-    /// The replayed state violates conservation.
+    ChainBroken {
+        seq: u64,
+        reason: String,
+    },
+    Corrupt {
+        seq: u64,
+        reason: String,
+    },
+    ReplayDivergence {
+        seq: u64,
+        reason: String,
+    },
+    SnapshotMismatch {
+        seq: u64,
+        reason: String,
+    },
     ConservationViolation(String),
-    /// The projection and the replayed core ledger disagree.
     ProjectionMismatch(String),
-    /// An API-level idempotency key was reused with a different request.
     IdempotencyConflict(String),
-    /// A payment-intent state change is not a legal transition.
     IllegalIntentTransition {
         intent: String,
         from: String,
         to: String,
     },
-    /// A journal write failed after the in-memory state changed. The
-    /// handle refuses all further work until it is reopened.
     Poisoned,
-    /// Input failed validation.
     Validation(String),
 }
 

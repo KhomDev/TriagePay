@@ -1,17 +1,3 @@
-"""The versioned, hashed Stage B prompt template.
-
-The finding never appears as prose in the prompt. It is serialized to a
-canonical JSON object, then encoded again as ONE JSON string literal, and
-placed between fixed delimiters. Inside that literal every ``<`` and ``>``
-is written as a unicode escape, so finding text can never reproduce the
-closing delimiter. The system prompt declares the block to be inert data.
-
-``PROMPT_HASH`` is the sha256 of the canonical template (version, system
-text, user template, retry text, and the output schema): any wording
-change produces a new hash, which is part of the cache key and of every
-report.
-"""
-
 import hashlib
 import json
 
@@ -79,13 +65,11 @@ PROMPT_HASH = hashlib.sha256(
 
 
 def finding_literal(finding: dict) -> str:
-    """The finding as ONE JSON string literal, delimiter-safe."""
     literal = json.dumps(_canonical(finding), ensure_ascii=True)
     return literal.replace("<", "\\u003c").replace(">", "\\u003e")
 
 
 def build_messages(request: dict) -> list:
-    """Chat messages for one Stage B request (see aps_scanner.engine_v2)."""
     hits = [h for h in request.get("stage_a_taxonomy_hits", []) if h in PUBLIC_CATEGORIES]
     user = USER_TEMPLATE.format(
         stage_a_hits=json.dumps(hits),
@@ -98,6 +82,4 @@ def build_messages(request: dict) -> list:
 
 
 def retry_messages(messages: list) -> list:
-    """The retry conversation: the original messages plus the fixed retry
-    instruction. The invalid reply is not echoed back."""
     return list(messages) + [{"role": "user", "content": RETRY_TEXT}]

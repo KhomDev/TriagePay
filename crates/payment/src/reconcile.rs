@@ -1,36 +1,24 @@
-//! Pure reconciliation: decide whether an observation funds an intent.
-//!
-//! This is the anti-spoofing core of the gateway. Credit is credited
-//! only when a provider-observed confirmation matches the intent on
-//! amount and asset. The caller (the gateway) is responsible for
-//! applying each Fund outcome at most once per intent id.
-
 use crate::types::{AssetId, DepositIntent, Observation};
 use aps_core::Amount;
 
-/// The result of reconciling an observation against an intent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReconcileOutcome {
-    /// Nothing final yet; poll again later.
     StillPending,
-    /// The observation matches the intent exactly: fund this amount,
-    /// keyed by intent id, exactly once.
-    Fund { tx_ref: String },
-    /// The provider confirmed a payment that does not match the intent.
-    /// Never fund; surface the mismatch.
+    Fund {
+        tx_ref: String,
+    },
     Mismatch {
         expected_amount: Amount,
         observed_amount: Amount,
         expected_asset: AssetId,
         observed_asset: AssetId,
     },
-    /// The intent expired unconfirmed.
     Expired,
-    /// The provider rejected the intent.
-    Rejected { reason: String },
+    Rejected {
+        reason: String,
+    },
 }
 
-/// Reconcile one observation against its intent.
 pub fn reconcile(intent: &DepositIntent, observation: &Observation) -> ReconcileOutcome {
     match observation {
         Observation::Pending => ReconcileOutcome::StillPending,

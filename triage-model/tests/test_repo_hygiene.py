@@ -1,12 +1,3 @@
-"""CI-style hygiene checks over the tracked tree.
-
-- No tracked JSONL file carries a ``hypothesis`` field: benchmark rows are
-  read-only inputs and never enter the repository.
-- No ``rules-v1.private*`` artifact is tracked: the private ruleset lives
-  outside the repository.
-- Cassettes hold no auth material.
-"""
-
 import json
 import pathlib
 import subprocess

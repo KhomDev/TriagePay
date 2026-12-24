@@ -1,6 +1,3 @@
-//! Integration tests for the prepaid ledger: happy paths, idempotency
-//! semantics, state-machine edges, and a randomized conservation fuzz.
-
 use aps_core::{Amount, CoreError, JobId, Ledger, ReportHash};
 
 fn usd(whole: u64) -> Amount {

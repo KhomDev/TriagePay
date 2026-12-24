@@ -17,7 +17,6 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_STEPS = join(HERE, "..", "..", "docs", "demo", "mainnet-campaign", "2026-11-13", "steps");
 
-/** Claims stated in the text of recorded-only steps, as predicates on their data. */
 export const CLAIMS = {
   w48_spent_after_ghost: {
     claim: "the failed transfer left the window at 2,000,000",
@@ -63,7 +62,6 @@ function attemptedPayment(step) {
   });
 }
 
-/** Grade one recorded step. */
 export function regradeStep(step) {
   if (step.pass === null || step.pass === undefined) {
     const claim = CLAIMS[step.id];

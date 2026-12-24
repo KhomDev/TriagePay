@@ -1,17 +1,3 @@
-"""Stage A: the deterministic doctrine gates of the v2 engine.
-
-Stage A runs a schema 2 ruleset (rules-v1.public by default) over a
-normalized v2 envelope. It can only refuse, hold, or ask for evidence:
-its best outcome, "supported", means "no deterministic objection", and
-the combiner never lets a later stage rise above it.
-
-Decision: any Fail -> rejected; else any Held -> held; else any
-NeedsEvidence -> needs_evidence; else supported. The taxonomy hits are
-the public categories of every gate that did not pass. The penalty
-factor is the product of the matched branches' penalties (fixed in the
-ruleset, untuned until the benchmark evaluation).
-"""
-
 from dataclasses import dataclass, field
 
 from .gates import GateStatus, run_gates
@@ -41,7 +27,6 @@ class StageAResult:
 
 
 def run_stage_a(normalized, ruleset=None) -> StageAResult:
-    """Run the v2 gates over a normalized v2 envelope."""
     ruleset = default_v2_ruleset() if ruleset is None else ruleset
     results = run_gates(normalized, ruleset)
 

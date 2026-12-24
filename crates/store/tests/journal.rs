@@ -1,6 +1,3 @@
-//! Durability tests for the journaled ledger: replay equivalence, crash
-//! windows, tamper detection, idempotency across reopen, and snapshots.
-
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -12,7 +9,6 @@ use aps_store::{
 
 // ---------------------------------------------------------------- helpers
 
-/// xorshift64: a std-only deterministic PRNG.
 struct Rng(u64);
 
 impl Rng {
@@ -32,7 +28,6 @@ impl Rng {
     }
 }
 
-/// A scratch database path, removed on drop.
 struct TempDb(PathBuf);
 
 impl TempDb {
@@ -72,8 +67,6 @@ fn hash_from(rng: &mut Rng) -> ReportHash {
 const ACCOUNTS: [&str; 3] = ["acct-a", "acct-b", "acct-c"];
 const CALLERS: [&str; 2] = ["caller-1", "caller-2"];
 
-/// Drive a random operation mix. Errors from the core are expected and
-/// journal nothing. Returns every wire job id created.
 fn drive<S: LedgerStore>(ledger: &mut PersistentLedger<S>, seed: u64, steps: usize) -> Vec<String> {
     let mut rng = Rng::new(seed);
     let mut jobs: Vec<String> = Vec::new();
@@ -136,7 +129,6 @@ fn drive<S: LedgerStore>(ledger: &mut PersistentLedger<S>, seed: u64, steps: usi
     jobs
 }
 
-/// Assert two ledgers expose identical state.
 fn assert_same_state<A: LedgerStore, B: LedgerStore>(
     a: &PersistentLedger<A>,
     b: &PersistentLedger<B>,
@@ -166,7 +158,6 @@ enum Fault {
     CrashAfterWrite,
 }
 
-/// Wraps a store and injects a failure on the next append.
 struct FaultStore<S> {
     inner: S,
     fault: Arc<Mutex<Fault>>,

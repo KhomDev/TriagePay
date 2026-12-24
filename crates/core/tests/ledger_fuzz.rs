@@ -1,30 +1,13 @@
-//! Deep randomized conservation fuzz for the prepaid ledger.
-//!
-//! This goes beyond the sampling fuzz in `ledger_ops.rs`: conservation is
-//! asserted after EVERY operation (not every 97 steps), a shadow model of
-//! every balance is compared against the ledger after every operation,
-//! multiple accounts are interleaved, idempotency replays and deliberate
-//! same-key-changed-payload conflicts are driven against recorded keys,
-//! refunds are proven one-shot, and settle is proven to bind exactly one
-//! hash per job. Overflow edges pin the u128 ceiling as a typed error.
-//!
-//! The RNG is a std-only xorshift64 seeded per test: fully deterministic,
-//! no external crates, no sleeps, no clock reads.
-
 use std::collections::HashMap;
 
 use aps_core::{Amount, Balances, CoreError, JobId, JobState, Ledger, ReportHash};
 
-/// The single caller every fuzz operation acts under.
 const CALLER: &str = "fuzz-caller";
-/// The SKU every fuzz reservation buys.
 const SKU: &str = "scan.v1";
 
-/// xorshift64: a std-only deterministic PRNG.
 struct XorShift64(u64);
 
 impl XorShift64 {
-    /// Any non-zero seed; `| 1` keeps the state odd and non-zero.
     fn new(seed: u64) -> Self {
         XorShift64(seed | 1)
     }
@@ -38,14 +21,11 @@ impl XorShift64 {
         x
     }
 
-    /// A uniform-ish value in `0..bound`.
     fn below(&mut self, bound: u64) -> u64 {
         self.next_u64() % bound
     }
 }
 
-/// A random non-zero 32-byte report hash. The first byte is forced odd so
-/// the hash can never be the all-zero hash the ledger rejects.
 fn random_hash(rng: &mut XorShift64) -> ReportHash {
     let mut bytes = [0u8; 32];
     for byte in bytes.iter_mut() {
@@ -55,12 +35,10 @@ fn random_hash(rng: &mut XorShift64) -> ReportHash {
     ReportHash(bytes)
 }
 
-/// A random positive amount of at most `max_atomic` atomic units.
 fn random_amount(rng: &mut XorShift64, max_atomic: u64) -> Amount {
     Amount::from_atomic(u128::from(1 + rng.below(max_atomic)))
 }
 
-/// A previously recorded deposit, replayable by key.
 #[derive(Clone)]
 struct DepositRecord {
     key: String,
@@ -68,7 +46,6 @@ struct DepositRecord {
     amount: Amount,
 }
 
-/// A previously recorded reservation, replayable by key.
 #[derive(Clone)]
 struct ReserveRecord {
     key: String,
@@ -77,8 +54,6 @@ struct ReserveRecord {
     amount: Amount,
 }
 
-/// Coverage counters: the final assertions require every operation class
-/// to have actually been exercised.
 #[derive(Default)]
 struct FuzzStats {
     deposits: u32,
@@ -98,18 +73,12 @@ struct FuzzStats {
     refund_rejections: u32,
 }
 
-/// The fuzz driver: a real ledger plus an independent model of what every
-/// account's balances must be.
 struct FuzzState {
     ledger: Ledger,
     accounts: Vec<String>,
-    /// Shadow model: account -> balances the ledger must report.
     expected: HashMap<String, Balances>,
-    /// Every job ever created, in creation order.
     jobs: Vec<JobId>,
-    /// Hash bound by each settled job.
     settled_hashes: HashMap<JobId, ReportHash>,
-    /// Settled jobs in settlement order (deterministic iteration).
     settled_jobs: Vec<JobId>,
     deposit_records: Vec<DepositRecord>,
     reserve_records: Vec<ReserveRecord>,
@@ -117,8 +86,6 @@ struct FuzzState {
 }
 
 impl FuzzState {
-    /// Four accounts seeded with credit and one already-running job, so
-    /// every operation class has a target from step zero.
     fn new(accounts: &[&str]) -> Self {
         let mut ledger = Ledger::new();
         let mut expected = HashMap::new();
@@ -177,8 +144,6 @@ impl FuzzState {
         state
     }
 
-    /// The invariant checked after EVERY operation: conservation holds and
-    /// the shadow model matches the ledger exactly.
     fn verify(&self, step: u32, what: &str) {
         assert!(
             self.ledger.is_conserved(),
@@ -590,8 +555,6 @@ impl FuzzState {
     }
 }
 
-/// Drive `steps` random interleaved operations over four accounts and
-/// return the coverage counters.
 fn run_fuzz(seed: u64, steps: u32) -> FuzzStats {
     let accounts = ["fuzz-acct-a", "fuzz-acct-b", "fuzz-acct-c", "fuzz-acct-d"];
     let mut state = FuzzState::new(&accounts);
@@ -650,9 +613,6 @@ fn conservation_holds_under_a_second_seed() {
     assert_all_classes_exercised(&stats);
 }
 
-/// Overflow edges: deposits that would cross u128::MAX are typed Overflow
-/// errors, never panics, never partial credits, and never conservation
-/// breaks.
 #[test]
 fn overflow_deposits_are_errors_not_panics() {
     let mut ledger = Ledger::new();

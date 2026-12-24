@@ -1,4 +1,12 @@
-"""Smoke test of a running TriagePay API (stdlib only).
+import argparse
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+
+CLI_DESCRIPTION = """Smoke test of a running TriagePay API (stdlib only).
 
 Full mode walks the same flow as scripts/demo.sh: a payment intent funded
 by the mock provider, a reservation, a scan that settles against the
@@ -11,14 +19,6 @@ Usage:
   docker compose exec -T aps python3 - < deploy/smoke.py     (in-container)
 Exit codes: 0 all checks passed, 1 a check failed, 2 the API is unreachable.
 """
-
-import argparse
-import json
-import os
-import sys
-import time
-import urllib.error
-import urllib.request
 
 ENVELOPE = {
     "title": "Rounding drain in vault share accounting",
@@ -141,7 +141,7 @@ def read_only(smoke):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION.splitlines()[0])
     default = f"http://127.0.0.1:{os.environ.get('APS_PORT', '8080')}"
     parser.add_argument("--base", default=default)
     parser.add_argument("--read-only", action="store_true")

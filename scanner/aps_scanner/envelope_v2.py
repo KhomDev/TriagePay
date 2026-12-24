@@ -1,26 +1,3 @@
-"""Finding envelope v2: a strict superset of the v1 FindingEnvelope.
-
-v2 keeps every v1 field and limit, and adds:
-
-- ``hypothesis``: free text, at most 12000 characters;
-- ``source_ref``: optional ``{"repo_url": str, "commit": str}``;
-- ``code_context``: at most 16000 characters;
-- ``program_rules``: caller-supplied scope and exclusion text, at most 8000
-  characters.
-
-Mappings are deterministic and total:
-
-- ``from_v1`` copies every v1 field and leaves the v2 fields at their
-  defaults, so a v1 envelope always maps to the same v2 envelope;
-- ``from_benchmark_row`` maps a ``{id, title, hypothesis}`` row by
-  truncating the title and hypothesis to their limits; the row id is NOT
-  part of the envelope, so the content hash depends on the finding only.
-
-``load_payload`` is the single entry point the CLI uses: it decides the
-envelope version from the payload, rejects unknown fields without echoing
-their names, and returns a v1 or v2 envelope for schema validation.
-"""
-
 from dataclasses import dataclass
 
 from .schema import FindingEnvelope
@@ -68,8 +45,6 @@ FINDING_TEXT_FIELDS = ("title", "hypothesis", "claimed_impact", "mechanism")
 
 @dataclass
 class FindingEnvelopeV2(FindingEnvelope):
-    """v1 fields plus the v2 additions. Validation never raises."""
-
     envelope_version: int = 2
     hypothesis: str = ""
     source_ref: dict | None = None
@@ -121,7 +96,6 @@ def _validate_source_ref(source_ref) -> list[str]:
 
 
 def from_v1(envelope: FindingEnvelope) -> FindingEnvelopeV2:
-    """Map a v1 envelope into v2 deterministically (v2 fields at defaults)."""
     refs = envelope.evidence_refs
     return FindingEnvelopeV2(
         **{name: getattr(envelope, name) for name in V1_FIELDS if name != "evidence_refs"},
@@ -130,16 +104,10 @@ def from_v1(envelope: FindingEnvelope) -> FindingEnvelopeV2:
 
 
 class BenchmarkRowError(ValueError):
-    """A benchmark row is not a {id, title, hypothesis} object."""
+    pass
 
 
 def from_benchmark_row(row) -> FindingEnvelopeV2:
-    """Map a benchmark input row ``{id, title, hypothesis, ...}`` into v2.
-
-    Title and hypothesis are truncated to their limits (the benchmark
-    corpus is not bound by the envelope limits); other row keys such as
-    ``source_dir`` are ignored. The id stays with the caller.
-    """
     if not isinstance(row, dict):
         raise BenchmarkRowError("benchmark row must be a JSON object")
     row_id = row.get("id")
@@ -156,11 +124,6 @@ def from_benchmark_row(row) -> FindingEnvelopeV2:
 
 
 def payload_version(payload: dict) -> int:
-    """The envelope version a request payload declares or implies.
-
-    An explicit ``envelope_version`` wins; otherwise any v2-only field
-    makes the payload v2, and everything else is v1.
-    """
     declared = payload.get(ENVELOPE_VERSION_FIELD)
     if declared is not None:
         if isinstance(declared, bool) or declared not in (1, 2):
@@ -172,12 +135,6 @@ def payload_version(payload: dict) -> int:
 
 
 def load_payload(payload) -> FindingEnvelope:
-    """Turn a parsed request body into a v1 or v2 envelope.
-
-    Only shape problems that make an envelope impossible are raised here
-    (non-object, unknown fields, malformed evidence_refs); field-level
-    validation is the schema's job.
-    """
     if not isinstance(payload, dict):
         raise ValueError("request body must be a JSON object")
     unknown = set(payload) - ALL_FIELDS

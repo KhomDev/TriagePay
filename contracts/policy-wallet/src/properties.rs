@@ -1,22 +1,3 @@
-//! Property tests over the wallet's real methods (near-sdk mock runtime).
-//!
-//! Each step is applied to the contract and to a shadow that uses
-//! `policy-core` for the arithmetic. A refusal must leave both unchanged.
-//! After every step:
-//!
-//! - the stored window total is at most the daily cap, and it equals the
-//!   sum of live reservations in that window (in flight and settled). A hold
-//!   is not a reservation: it does not increase the total until approved;
-//! - no live reservation is above the per-call cap, or for a zero amount;
-//! - an in-flight or settled payment is to an allowlisted payee, unless the
-//!   owner approved a held unknown payee;
-//! - a revoked agent gains no new reservation;
-//! - a hold creates no `ft_transfer` receipt;
-//! - `approve_payment` and `reject_payment` from anyone but the owner leave
-//!   the queue untouched, and each payment id is charged at most once;
-//! - the token-out total (in flight + settled) changes only when a transfer
-//!   is scheduled or a failed callback releases it.
-
 use super::*;
 use near_sdk::test_utils::{get_created_receipts, VMContextBuilder};
 use near_sdk::{testing_env, PromiseResult, RuntimeFeesConfig};
@@ -68,8 +49,6 @@ fn set_ctx(predecessor: &AccountId, deposit: u128, ts: u64) {
         .build());
 }
 
-/// `testing_env!` carries the previous case's trie forward. Drop it so each
-/// proptest case starts from an empty chain.
 fn wipe_storage() {
     testing_env!(VMContextBuilder::new().build());
     near_sdk::mock::with_mocked_blockchain(|chain| {
@@ -170,12 +149,9 @@ struct Record {
     amount: u128,
     window: u64,
     payee: String,
-    /// The payee was on the allowlist when the payment was reserved.
     allowlisted: bool,
-    /// The owner approved a hold of a payee that was not allowlisted.
     approved_unlisted: bool,
     inflight: bool,
-    /// Block time when a hold was queued. Direct payments leave this unused.
     created: u64,
 }
 
@@ -461,7 +437,6 @@ fn apply_review(w: &mut PolicyWallet, shadow: &mut Shadow, threshold: u128, unkn
     *shadow = before;
 }
 
-/// `None` when the queue is empty or the index lands on the extra "missing id" slot.
 fn take_index(records: &[Record], index: usize) -> Option<u64> {
     if records.is_empty() {
         return None;

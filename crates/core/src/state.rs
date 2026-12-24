@@ -1,19 +1,14 @@
-//! Job lifecycle states, identifiers, and report hashes.
-
 use crate::error::CoreError;
 use std::fmt;
 
-/// Opaque job identifier.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct JobId(String);
 
 impl JobId {
-    /// Construct a job identifier from its internal string.
     pub(crate) fn new(id: String) -> Self {
         JobId(id)
     }
 
-    /// The identifier as a string slice.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -25,18 +20,14 @@ impl fmt::Display for JobId {
     }
 }
 
-/// A 32-byte content hash binding a settlement to its report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ReportHash(pub [u8; 32]);
 
 impl ReportHash {
-    /// True when every byte is zero. The ledger rejects zero hashes so a
-    /// settlement always binds to real report content.
     pub fn is_zero(&self) -> bool {
         self.0.iter().all(|b| *b == 0)
     }
 
-    /// Lowercase hexadecimal rendering, 64 characters.
     pub fn to_hex(&self) -> String {
         let mut out = String::with_capacity(64);
         for byte in self.0 {
@@ -45,7 +36,6 @@ impl ReportHash {
         out
     }
 
-    /// Parse 64 hexadecimal characters (either case).
     pub fn from_hex(s: &str) -> Result<Self, CoreError> {
         let err = || CoreError::Validation("report hash must be 64 hex characters".to_string());
         if s.len() != 64 {
@@ -70,24 +60,15 @@ fn hex_val(c: u8) -> Option<u8> {
     }
 }
 
-/// Lifecycle of a paid job.
-///
-/// Legal transitions: Reserved to Running or Refunded; Running to Settled
-/// or Refunded. Settled and Refunded are terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobState {
-    /// Funds reserved, work not yet started.
     Reserved,
-    /// Work in progress.
     Running,
-    /// Work completed; reserved credit consumed.
     Settled,
-    /// Reservation returned to available credit.
     Refunded,
 }
 
 impl JobState {
-    /// Terminal states accept no further transitions.
     pub fn is_terminal(self) -> bool {
         matches!(self, JobState::Settled | JobState::Refunded)
     }

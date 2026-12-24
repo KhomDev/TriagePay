@@ -9,7 +9,6 @@ import { keccak256 } from "./keccak.js";
 
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
-/** Decode a Bitcoin-alphabet base58 string into bytes. */
 export function base58Decode(text) {
   let n = 0n;
   for (const ch of String(text)) {
@@ -55,7 +54,6 @@ function lengthPrefix(len, offset) {
   return Buffer.concat([Buffer.from([offset + 55 + bytes.length]), bytes]);
 }
 
-/** RLP-encode a byte string, a bigint, or a list of those. */
 export function rlpEncode(item) {
   if (Array.isArray(item)) {
     const body = Buffer.concat(item.map(rlpEncode));
@@ -80,13 +78,11 @@ function fields(tx) {
   ];
 }
 
-/** keccak256(0x02 || rlp(unsigned fields)), as hex without 0x. */
 export function eip1559SigningHash(tx) {
   const encoded = Buffer.concat([Buffer.from([2]), rlpEncode(fields(tx))]);
   return keccak256(encoded).toString("hex");
 }
 
-/** Raw signed transaction (hex with 0x) and its hash. */
 export function signedEip1559(tx, { r, s, yParity }) {
   const strip = (hex) => BigInt("0x" + String(hex).replace(/^0x/, ""));
   const raw = Buffer.concat([
@@ -96,7 +92,6 @@ export function signedEip1559(tx, { r, s, yParity }) {
   return { raw: "0x" + raw.toString("hex"), hash: "0x" + keccak256(raw).toString("hex") };
 }
 
-/** EVM address for a NEAR "secp256k1:<base58>" public key (64 or 65 bytes). */
 export function evmAddressFromNearKey(nearKey) {
   const text = String(nearKey).replace(/^secp256k1:/, "");
   let bytes = base58Decode(text);
@@ -105,11 +100,6 @@ export function evmAddressFromNearKey(nearKey) {
   return "0x" + keccak256(bytes).subarray(12).toString("hex");
 }
 
-/**
- * Normalize a v1.signer ECDSA answer to { r, s, yParity }.
- * Accepts { big_r: { affine_point }, s: { scalar }, recovery_id } with or
- * without a { Secp256k1: ... } wrapper.
- */
 export function normalizeMpcSignature(answer) {
   const sig = answer && answer.Secp256k1 ? answer.Secp256k1 : answer;
   const point = String(sig.big_r.affine_point).replace(/^0x/, "");

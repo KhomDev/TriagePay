@@ -1,11 +1,3 @@
-//! The prepaid ledger: idempotent deposits, reservations, settlement, and
-//! refunds over integer money, with structural conservation invariants.
-//!
-//! Single-writer by construction: the API crate wraps it in a lock at the
-//! boundary. Every money-moving operation records an idempotency entry
-//! keyed by caller plus client key; replays return the stored receipt and
-//! never move funds twice.
-
 use std::collections::HashMap;
 
 use crate::account::Balances;
@@ -13,7 +5,6 @@ use crate::error::CoreError;
 use crate::money::Amount;
 use crate::state::{JobId, JobState, ReportHash};
 
-/// Receipt for a successful deposit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DepositReceipt {
     pub account: String,
@@ -22,7 +13,6 @@ pub struct DepositReceipt {
     pub balances: Balances,
 }
 
-/// Receipt for a reservation that locked credit for a job.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reservation {
     pub job_id: JobId,
@@ -33,7 +23,6 @@ pub struct Reservation {
     pub balances: Balances,
 }
 
-/// Receipt for a settlement that consumed reserved credit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settlement {
     pub job_id: JobId,
@@ -43,7 +32,6 @@ pub struct Settlement {
     pub balances: Balances,
 }
 
-/// Receipt for a refund that returned reserved credit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RefundReceipt {
     pub job_id: JobId,
@@ -53,7 +41,6 @@ pub struct RefundReceipt {
     pub balances: Balances,
 }
 
-/// Read-only view of a job exposed to the API layer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobSnapshot {
     pub job_id: JobId,
@@ -82,7 +69,6 @@ struct Job {
     refund: Option<RefundReceipt>,
 }
 
-/// In-memory prepaid ledger.
 #[derive(Debug, Default)]
 pub struct Ledger {
     accounts: HashMap<String, Balances>,
@@ -92,7 +78,6 @@ pub struct Ledger {
 }
 
 impl Ledger {
-    /// An empty ledger.
     pub fn new() -> Self {
         Self::default()
     }
@@ -105,9 +90,6 @@ impl Ledger {
         k
     }
 
-    /// Deposit credit, creating the account on first success. Idempotent
-    /// per caller and key: the same payload replays the receipt; a changed
-    /// payload under the same key is a conflict error.
     pub fn deposit(
         &mut self,
         caller: &str,
@@ -152,8 +134,6 @@ impl Ledger {
         Ok(receipt)
     }
 
-    /// Reserve credit for a job. The account must already exist and hold
-    /// sufficient available credit. Idempotent per caller and key.
     pub fn reserve(
         &mut self,
         caller: &str,
@@ -227,8 +207,6 @@ impl Ledger {
         Ok(reservation)
     }
 
-    /// Move a job from Reserved to Running. Idempotent: starting a Running
-    /// job again succeeds without effect.
     pub fn start(&mut self, job_id: &JobId) -> Result<JobState, CoreError> {
         let job = self
             .jobs
@@ -248,9 +226,6 @@ impl Ledger {
         }
     }
 
-    /// Settle a Running job against a non-zero report hash, consuming the
-    /// reserved credit. Settling again with the same hash replays the
-    /// stored receipt; a different hash under the same job is a hard error.
     pub fn settle(
         &mut self,
         job_id: &JobId,
@@ -323,9 +298,6 @@ impl Ledger {
         Ok(settlement)
     }
 
-    /// Refund a Reserved or Running job, returning its credit to available.
-    /// Refunding a Refunded job replays the stored receipt; refunding a
-    /// Settled job is a hard error.
     pub fn refund(&mut self, job_id: &JobId, reason: &str) -> Result<RefundReceipt, CoreError> {
         let (amount, account_id, state) = {
             let job = self
@@ -388,7 +360,6 @@ impl Ledger {
         Ok(receipt)
     }
 
-    /// Current balances of an account.
     pub fn balances(&self, account_id: &str) -> Result<Balances, CoreError> {
         self.accounts
             .get(account_id)
@@ -396,7 +367,6 @@ impl Ledger {
             .ok_or_else(|| CoreError::UnknownAccount(account_id.to_string()))
     }
 
-    /// Current state of a job.
     pub fn job_state(&self, job_id: &JobId) -> Result<JobState, CoreError> {
         self.jobs
             .get(job_id)
@@ -404,8 +374,6 @@ impl Ledger {
             .ok_or_else(|| CoreError::UnknownJob(job_id.to_string()))
     }
 
-    /// Public snapshot of a job for API reads. Carries no history beyond
-    /// the current state and terminal receipts.
     pub fn job_snapshot(&self, job_id: &JobId) -> Result<JobSnapshot, CoreError> {
         let job = self
             .jobs
@@ -422,12 +390,10 @@ impl Ledger {
         })
     }
 
-    /// Number of jobs ever created.
     pub fn job_count(&self) -> usize {
         self.jobs.len()
     }
 
-    /// True when every account satisfies the conservation invariant.
     pub fn is_conserved(&self) -> bool {
         self.accounts.values().all(Balances::is_conserved)
     }

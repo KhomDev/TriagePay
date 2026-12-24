@@ -1,10 +1,3 @@
-"""Report-to-ruleset compatibility checking.
-
-Old reports carry a ruleset id; this table says whether a report produced
-under one ruleset can be compared with scans under another. Unknown ids
-are incompatible by default (fail closed).
-"""
-
 KNOWN_RULESETS = {
     "rules-v0.synthetic.1": {
         "version": "0.1.0",
@@ -22,8 +15,6 @@ KNOWN_RULESETS = {
 
 
 def check(report_ruleset_id, current_ruleset_id):
-    """Return {'compatible': bool, 'note': str} for a report ruleset id
-    against the current one."""
     report_entry = KNOWN_RULESETS.get(report_ruleset_id)
     current_entry = KNOWN_RULESETS.get(current_ruleset_id)
     if report_entry is None or current_entry is None:

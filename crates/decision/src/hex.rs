@@ -1,13 +1,5 @@
-//! Lowercase hexadecimal for the record's byte fields.
-//!
-//! Kept local (no dependency) because the profile fixes the encoding:
-//! lowercase ASCII, no `0x` prefix, an even number of digits. A decoder
-//! that accepted upper case or a prefix would let two encodings of one key
-//! or signature be treated as equal; this one does not.
-
 use std::fmt;
 
-/// Encode bytes as lowercase hex.
 pub fn encode(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
@@ -18,7 +10,6 @@ pub fn encode(bytes: &[u8]) -> String {
     out
 }
 
-/// A malformed hex string.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HexError;
 
@@ -38,7 +29,6 @@ fn nibble(byte: u8) -> Option<u8> {
     }
 }
 
-/// Decode lowercase hex. Rejects upper case, whitespace and a prefix.
 pub fn decode(text: &str) -> Result<Vec<u8>, HexError> {
     let bytes = text.as_bytes();
     if !bytes.len().is_multiple_of(2) {
@@ -54,7 +44,6 @@ pub fn decode(text: &str) -> Result<Vec<u8>, HexError> {
     Ok(out)
 }
 
-/// Decode exactly `N` bytes of lowercase hex.
 pub fn decode_array<const N: usize>(text: &str) -> Result<[u8; N], HexError> {
     let bytes = decode(text)?;
     bytes.try_into().map_err(|_| HexError)

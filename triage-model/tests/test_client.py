@@ -1,6 +1,3 @@
-"""The chat client over a fake transport (no network): request shape, key
-hygiene, error mapping."""
-
 import json
 import urllib.error
 
@@ -135,7 +132,6 @@ def test_response_format_modes(mode, expected):
 
 
 def test_budget_caps_each_request_and_fails_closed_when_spent():
-    """Red-team RT-08: the client never waits past its Stage B budget."""
     from triage_model.client import ChatClient, ModelTimeout
 
     now = [100.0]

@@ -1,10 +1,3 @@
-"""Input normalization and embedded-instruction flagging.
-
-Every field is treated as hostile data. Normalization is deterministic and
-idempotent. The embedded-instructions flag is ADVISORY ONLY: it never changes
-any gate result, decision, or confidence band (enforced by tests).
-"""
-
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -42,14 +35,12 @@ def _strip_zero_width(text: str) -> str:
 
 
 def _scrub_text(text: str) -> str:
-    """NFC-fold, replace control chars, drop zero-width chars, collapse whitespace."""
     folded = unicodedata.normalize("NFC", text)
     cleaned = _strip_zero_width(_replace_controls(folded))
     return _WHITESPACE_RUN.sub(" ", cleaned)
 
 
 def _scrub_code(text: str) -> str:
-    """Like _scrub_text but verbatim apart from control-char replacement."""
     folded = unicodedata.normalize("NFC", text)
     return _strip_zero_width(_replace_controls(folded))
 
@@ -60,11 +51,6 @@ _EMPHASIS = re.compile(r"[*_~]+")
 
 
 def _detection_view(text: str) -> str:
-    """The text the flag inspects: NFKC-folded (fullwidth and compatibility
-    forms become ASCII), every format character (Unicode Cf, not only the
-    four zero-width ones) removed, emphasis marks removed, whitespace
-    collapsed. Used only for flagging; the normalized fields are unchanged.
-    """
     folded = unicodedata.normalize("NFKC", text)
     visible = "".join(ch for ch in folded if unicodedata.category(ch) != "Cf")
     return _WHITESPACE_RUN.sub(" ", _EMPHASIS.sub("", visible))
@@ -83,8 +69,6 @@ def _contains_embedded_instructions(text: str) -> bool:
 
 @dataclass
 class NormalizedEnvelope:
-    """Normalized copy of a FindingEnvelope plus the advisory injection flag."""
-
     title: str = ""
     claimed_impact: str = ""
     mechanism: str = ""
@@ -116,7 +100,6 @@ _TEXT_FIELDS = (
 
 
 def normalize_envelope(envelope: FindingEnvelope) -> NormalizedEnvelope:
-    """Produce the deterministic normalized form of the envelope."""
     refs = envelope.evidence_refs if isinstance(envelope.evidence_refs, list) else []
     normalized = NormalizedEnvelope(
         **{name: _scrub_text(getattr(envelope, name)) for name in _TEXT_FIELDS},
@@ -158,12 +141,6 @@ def _replace_controls_keep_lines(text: str) -> str:
 
 
 def _scrub_multiline(text: str) -> str:
-    """Like _scrub_text but line structure survives.
-
-    CRLF and CR fold to LF, inline whitespace runs collapse to one space,
-    each line is stripped, and runs of blank lines collapse to one. Used
-    for program_rules, whose section headers and list items carry meaning.
-    """
     folded = unicodedata.normalize("NFC", text).replace("\r\n", "\n").replace("\r", "\n")
     cleaned = _strip_zero_width(_replace_controls_keep_lines(folded))
     lines = [_INLINE_SPACE_RUN.sub(" ", line).strip() for line in cleaned.split("\n")]
@@ -171,15 +148,12 @@ def _scrub_multiline(text: str) -> str:
 
 
 def _scrub_code_keep_lines(text: str) -> str:
-    """Code context: verbatim apart from control chars (LF and TAB kept)."""
     folded = unicodedata.normalize("NFC", text).replace("\r\n", "\n").replace("\r", "\n")
     return _strip_zero_width(_replace_controls_keep_lines(folded))
 
 
 @dataclass
 class NormalizedEnvelopeV2(NormalizedEnvelope):
-    """Normalized v2 envelope: the v1 fields plus the v2 additions."""
-
     envelope_version: int = 2
     hypothesis: str = ""
     source_ref: dict | None = None
@@ -197,11 +171,6 @@ def _normalize_source_ref(source_ref):
 
 
 def normalize_envelope_v2(envelope) -> NormalizedEnvelopeV2:
-    """Deterministic normalized form of a (validated) v2 envelope.
-
-    The injection flag covers every v1 field plus hypothesis, code_context,
-    program_rules and source_ref. It stays advisory: no gate reads it.
-    """
     base = normalize_envelope(envelope)
     base_fields = {
         name: getattr(base, name) for name in NormalizedEnvelope.__dataclass_fields__

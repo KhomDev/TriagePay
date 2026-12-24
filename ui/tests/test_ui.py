@@ -1,14 +1,3 @@
-"""Static checks for the demo UI (stdlib only).
-
-Every HTML page must parse, carry the page contract (lang, charset,
-viewport, CSP, title, one h1, a skip link to main), label every control,
-link only to files that exist, load scripts and styles only from this
-directory or from the allowed CDNs at an exact version, and use no inline
-script, inline handler, or inline style (the CSP forbids them).
-
-Run: python -m pytest ui/tests -q   (or python -m unittest discover ui/tests)
-"""
-
 import html.parser
 import pathlib
 import re
@@ -47,8 +36,6 @@ URL_IN_TEXT = re.compile(r"https?://([A-Za-z0-9.-]+)")
 
 
 class Page(html.parser.HTMLParser):
-    """Collects the elements the checks need."""
-
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.tags = []  # (tag, attrs dict)

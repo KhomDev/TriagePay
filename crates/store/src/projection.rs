@@ -1,11 +1,3 @@
-//! The store's own serializable view of the ledger state.
-//!
-//! The projection applies recorded outcomes, not requests: it never
-//! decides anything the core did not already decide. It exists so the
-//! state can be snapshotted (the core `Ledger` has no export), and as an
-//! independent second computation that must agree with the replayed core
-//! ledger on every open.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -15,7 +7,6 @@ use aps_core::{Balances, JobId, JobState, Ledger};
 use crate::error::StoreError;
 use crate::event::{atomic, LedgerEvent};
 
-/// Balances of one account, in atomic units.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountImage {
     #[serde(with = "atomic")]
@@ -31,8 +22,6 @@ pub struct AccountImage {
 }
 
 impl AccountImage {
-    /// The conservation invariant: deposited equals available plus
-    /// reserved plus settled.
     pub fn is_conserved(&self) -> bool {
         self.available
             .checked_add(self.reserved)
@@ -50,20 +39,17 @@ impl AccountImage {
     }
 }
 
-/// One job.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobImage {
     pub account: String,
     pub sku: String,
     #[serde(with = "atomic")]
     pub amount: u128,
-    /// `reserved`, `running`, `settled` or `refunded`.
     pub state: String,
     pub report_hash: Option<String>,
     pub refund_reason: Option<String>,
 }
 
-/// Gateway-level state of a payment intent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IntentState {
@@ -75,7 +61,6 @@ pub enum IntentState {
 }
 
 impl IntentState {
-    /// Parse the wire label.
     pub fn parse(label: &str) -> Option<Self> {
         match label {
             "pending" => Some(IntentState::Pending),
@@ -87,7 +72,6 @@ impl IntentState {
         }
     }
 
-    /// The wire label.
     pub fn label(self) -> &'static str {
         match self {
             IntentState::Pending => "pending",
@@ -98,8 +82,6 @@ impl IntentState {
         }
     }
 
-    /// Legal transitions: pending to confirmed, expired or rejected;
-    /// confirmed to refunded. Everything else is terminal.
     pub fn can_move_to(self, next: IntentState) -> bool {
         matches!(
             (self, next),
@@ -111,7 +93,6 @@ impl IntentState {
     }
 }
 
-/// One payment intent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IntentImage {
     pub account: String,
@@ -119,35 +100,27 @@ pub struct IntentImage {
     pub detail: Option<String>,
 }
 
-/// One API-level idempotency record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IdempotencyEntry {
     pub request_sha256: String,
     pub response: String,
 }
 
-/// The full projected state at journal position `seq`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Projection {
     pub seq: u64,
     pub accounts: BTreeMap<String, AccountImage>,
     pub jobs: BTreeMap<String, JobImage>,
     pub intents: BTreeMap<String, IntentImage>,
-    /// API-level records, keyed by `caller US scope US key` (US = 0x1f).
     pub idempotency: BTreeMap<String, IdempotencyEntry>,
-    /// Core-level idempotency keys already journaled (`caller US key`).
-    /// The journal never holds a replay, so a repeat is corruption.
     pub core_keys: BTreeMap<String, String>,
 }
 
-/// Join key parts with the ASCII unit separator, which identifiers never
-/// contain in practice and which cannot be confused with a delimiter.
 pub(crate) fn joined(parts: &[&str]) -> String {
     parts.join("\u{1f}")
 }
 
 impl Projection {
-    /// Apply one recorded event at `seq`.
     pub fn apply(&mut self, seq: u64, event: &LedgerEvent) -> Result<(), StoreError> {
         let fail = |reason: String| StoreError::ReplayDivergence { seq, reason };
         match event {
@@ -309,7 +282,6 @@ impl Projection {
         Ok(())
     }
 
-    /// Every account satisfies conservation.
     pub fn check_conservation(&self) -> Result<(), StoreError> {
         for (account, image) in &self.accounts {
             if !image.is_conserved() {
@@ -321,7 +293,6 @@ impl Projection {
         Ok(())
     }
 
-    /// Cross-check this projection against a replayed core ledger.
     pub fn check_against(
         &self,
         ledger: &Ledger,
@@ -371,13 +342,11 @@ impl Projection {
         Ok(())
     }
 
-    /// Serialize for a snapshot.
     pub fn to_image(&self) -> Result<String, StoreError> {
         serde_json::to_string(self)
             .map_err(|err| StoreError::Validation(format!("cannot encode projection: {err}")))
     }
 
-    /// Decode a snapshot image.
     pub fn from_image(seq: u64, image: &str) -> Result<Self, StoreError> {
         serde_json::from_str(image).map_err(|err| StoreError::SnapshotMismatch {
             seq,
@@ -385,8 +354,6 @@ impl Projection {
         })
     }
 
-    /// Sum of all balances across accounts: (deposited, available,
-    /// reserved, settled, refunded). Display helper for the ledger page.
     pub fn totals(&self) -> AccountImage {
         let mut total = AccountImage::default();
         for image in self.accounts.values() {

@@ -1,16 +1,3 @@
-//! Print the three fictional records used as examples in
-//! `docs/protocols/payment-decision-record.md`.
-//!
-//! Run from the repository root:
-//!
-//! ```text
-//! cargo run -p aps-decision --example decision_examples
-//! ```
-//!
-//! The signing seed below is a throwaway test key. It is published with the
-//! examples on purpose (so the verifier output in the document can be
-//! reproduced) and must never be used for anything else.
-
 use aps_decision::{
     canonical, Check, CheckResult, Decision, DecisionRecord, DecisionSigner, EvidenceRef,
     Execution, Issuer, JobSettlement, JobState, Lifecycle, LifecycleState, Payment,

@@ -1,22 +1,3 @@
-"""Command-line interface.
-
-    python -m knowledge_compiler compile --source DIR --out FILE
-        [--ruleset-id ID] [--version SEMVER] [--timestamp N] [--check]
-    python -m knowledge_compiler compile --check     (every committed build)
-    python -m knowledge_compiler compile --all       (rewrite every committed build)
-    python -m knowledge_compiler digest < terms.txt
-    python -m knowledge_compiler scan-tree --root DIR [--require-private]
-    python -m knowledge_compiler compile-private [--out FILE]
-
-compile-private reads the operator's sources from APS_PRIVATE_SOURCES and
-writes rules-v1.private to --out or APS_PRIVATE_RULESET_OUT; both must lie
-outside the repository, and only the manifest hash is printed.
-
-Exit codes: 0 success (and, with --check, byte-identical artifact);
-2 validation, leakage, or check mismatch failure. scan-tree exits 1 when
-a denylisted term is found in a tracked file (it prints path:line only).
-"""
-
 import argparse
 import pathlib
 import sys

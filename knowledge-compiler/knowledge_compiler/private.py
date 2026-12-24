@@ -1,24 +1,3 @@
-"""Private ruleset compile: rules-v1.private, built and kept outside the repository.
-
-The operator's doctrine sources are read from the directory named by
-APS_PRIVATE_SOURCES (read only, never copied). The artifact is written to
---out or APS_PRIVATE_RULESET_OUT. Both locations must lie outside this
-repository, and the command prints only the manifest hash.
-
-What the artifact may and may not carry:
-
-- gate ids, migration ids and provenance labels are replaced by opaque
-  positional ids (pg-001, pm-001, private-source-01), so source naming
-  never reaches a report;
-- every gate keeps one public taxonomy category, so reports produced with
-  it speak only the public vocabulary;
-- everything that can reach a report (reasons, explanations, ids,
-  categories) passes the full leakage scan, denylist included;
-- evaluator params (the private lexicons) never reach a report and are
-  scanned only for structural leaks (host paths, key material, secret
-  shapes); they may contain denylisted vocabulary because they live off-repo.
-"""
-
 import os
 import pathlib
 import subprocess
@@ -35,7 +14,7 @@ PACKAGE_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 class PrivateCompileError(ValueError):
-    """The private compile refused to run (messages never carry paths)."""
+    pass
 
 
 def repo_root() -> pathlib.Path:
@@ -58,7 +37,6 @@ def _inside(path: pathlib.Path, root: pathlib.Path) -> bool:
 
 
 def _strip_params(node):
-    """A deep copy of a gate structure without evaluator params."""
     if isinstance(node, dict):
         return {k: _strip_params(v) for k, v in node.items() if k != "params"}
     if isinstance(node, list):
@@ -79,7 +57,6 @@ def _params_of(node, found):
 
 
 def _structural_leaks(text):
-    """Host paths and key or secret shapes (no denylist, no URL policy)."""
     hits = [f"host path '{p}'" for p in leakage.HOST_PATHS if p in text]
     hits += [f"key prefix '{p}'" for p in leakage.KEY_PREFIXES if p in text]
     if leakage.BASE58_RUN_PATTERN.search(text):
@@ -104,13 +81,6 @@ def manifest_sha256(artifact) -> str:
 
 
 def compile_private(source_dir, out_path, root=None, environ=None):
-    """Compile, check, and write the private artifact; return it.
-
-    The private denylist (APS_PRIVATE_DENYLIST) is mandatory here: this is
-    the one compile whose report-facing text must be checked against the
-    real terms, so it fails closed instead of falling back to the published
-    synthetic stand-ins.
-    """
     environ = os.environ if environ is None else environ
     try:
         private_terms = leakage.load_private_denylist(environ)

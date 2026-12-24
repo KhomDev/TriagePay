@@ -1,9 +1,3 @@
-//! Unit tests over near-sdk's mocked blockchain.
-//!
-//! Sandbox tests cover a real account being created and a real refund.
-//! These tests cover every method, every error code, and the receipts the
-//! factory schedules.
-
 use super::*;
 use near_sdk::test_utils::{get_created_receipts, get_logs, VMContextBuilder};
 use near_sdk::{testing_env, PromiseResult, RuntimeFeesConfig};

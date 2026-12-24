@@ -1,22 +1,3 @@
-//! Receipt-level verifier tests against recorded EXPERIMENTAL_tx_status
-//! responses (offline).
-//!
-//! `mainnet_direct_ft_transfer.json` is a real mainnet capture (public
-//! chain data). Every `synthetic_*.json` fixture is labelled synthetic
-//! inside the file and mirrors the real capture's structure; they are
-//! produced by `fixtures/generate_synthetic.py`.
-//!
-//! Each acceptance condition of the verifier has a positive and a
-//! negative case here:
-//!
-//! | condition | positive | negative |
-//! |---|---|---|
-//! | final, top-level SuccessValue | mainnet, wallet pay | not final, failed, top-level SuccessReceiptId |
-//! | token-executed receipt with its own success | mainnet, wallet pay | spoofed event, wallet pay with failed transfer |
-//! | FunctionCall ft_transfer with 1 yocto, not ft_transfer_call | mainnet, batch | ft_transfer_call refund, zero deposit |
-//! | exactly one matching event, u128 amount | mainnet | wrong memo, wrong recipient, two events in one receipt, bad amount |
-//! | at most one funding transfer per intent | wallet pay | two matching transfers |
-
 mod common;
 
 use aps_core::Amount;

@@ -1,11 +1,3 @@
-//! Live, read-only mainnet RPC tests. Opt-in: run with
-//!
-//!   NEAR_RPC_URL=https://free.rpc.fastnear.com cargo test -p aps-near --test live_readonly -- --ignored --nocapture
-//!
-//! These tests never sign, broadcast, or mutate anything; they only read
-//! public chain state. They are ignored in the normal suite so CI stays
-//! offline and deterministic.
-
 use std::time::Duration;
 
 use aps_near::rpc::NearRpc;
@@ -15,15 +7,11 @@ fn live_rpc() -> Option<NearRpc> {
     Some(NearRpc::new(&url, Duration::from_secs(20)).expect("valid endpoint"))
 }
 
-/// Native USDC on mainnet: the settlement asset (docs/integrations/near.md).
 const USDC_NATIVE_MAINNET: &str =
     "17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1";
 
-/// Bridged USDC.e on mainnet: a legacy token, not the settlement asset.
-/// Checked only so its distinct symbol stays documented.
 const USDC_E_LEGACY_MAINNET: &str = "a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.factory.bridge.near";
 
-/// Read (symbol, decimals) from a token contract's ft_metadata.
 fn symbol_and_decimals(rpc: &NearRpc, contract: &str) -> (String, i64) {
     let metadata = rpc.ft_metadata(contract).expect("ft_metadata succeeds");
     let symbol = metadata

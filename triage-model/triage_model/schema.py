@@ -1,17 +1,3 @@
-"""The Stage B output schema and its strict validator.
-
-The model must answer with exactly one JSON object:
-
-- ``bountiable_probability``: number in [0, 1];
-- ``severity_call``: one of invalid, info/low, medium, high;
-- ``taxonomy_hits``: distinct public taxonomy ids only;
-- ``missing_evidence``: distinct ids from MISSING_EVIDENCE;
-- ``public_rationale``: at most 600 characters.
-
-Nothing else is accepted: unknown keys, wrong types, private ids or an
-over-long rationale are schema violations (one retry, then fail closed).
-"""
-
 import json
 import math
 import re
@@ -65,7 +51,6 @@ _FENCE = re.compile(r"^```(?:json)?\s*\n(.*)\n```$", re.DOTALL)
 
 
 def parse_output(content):
-    """Parse and validate model content. Returns (value, errors)."""
     if not isinstance(content, str):
         return None, ["the model reply is not text"]
     text = content.strip()
@@ -89,7 +74,6 @@ def _distinct_from(value, allowed):
 
 
 def validate_output(value) -> list:
-    """Error strings (fixed texts, never echoing model content)."""
     if not isinstance(value, dict):
         return ["the reply must be a JSON object"]
     errors = []

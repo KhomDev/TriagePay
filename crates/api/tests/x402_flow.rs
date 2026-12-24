@@ -1,7 +1,3 @@
-//! x402 v2 transport and facilitator tests (offline: the NEAR provider
-//! talks to a loopback stub JSON-RPC server, and the scan runs the real
-//! Python scanner subprocess like the other scan tests).
-
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -24,8 +20,6 @@ const PRICE: &str = "1000000";
 
 type Cell = Arc<Mutex<Option<Value>>>;
 
-/// A loopback JSON-RPC stub: tx_status / EXPERIMENTAL_tx_status answer
-/// with the stored outcome, or a not-found error while the cell is empty.
 fn stub_server() -> (String, Cell) {
     let cell: Cell = Arc::new(Mutex::new(None));
     let handler_cell = Arc::clone(&cell);
@@ -106,7 +100,6 @@ fn near_state(url: &str) -> AppState {
     )
 }
 
-/// A finalized direct ft_transfer (EXPERIMENTAL_tx_status shape).
 fn transfer(tx_hash: &str, receiver: &str, memo: &str, amount: &str) -> Value {
     let args = json!({"receiver_id": receiver, "amount": amount, "memo": memo});
     let action = json!({ "FunctionCall": {
@@ -599,9 +592,6 @@ async fn the_mock_provider_speaks_the_same_protocol_on_a_dev_network() {
     assert_eq!(reply.header_json("payment-response")["success"], true);
 }
 
-/// `APS_SCAN_SKU=triage.v2`: the requirement names the SKU, and the paid
-/// report carries the Stage B section. With no model configured Stage B
-/// is "unavailable", which caps the decision at needs_evidence.
 #[tokio::test]
 async fn the_triage_v2_sku_runs_the_two_stage_engine() {
     if std::env::var("APS_LIVE_MODEL").as_deref() == Ok("1") {
@@ -798,9 +788,6 @@ async fn facilitator_rejects_mismatches_and_this_servers_own_intents() {
 
 // ----- a hint anyone can submit never decides a requirement's fate -----------
 
-/// A finalized transaction that failed and has nothing to do with the
-/// settlement asset, the gateway or any memo: a plain NEAR transfer by
-/// another account to an account that does not exist.
 fn unrelated_failed_tx(tx_hash: &str) -> Value {
     let failure = json!({ "Failure": { "ActionError": { "index": 0,
         "kind": { "AccountDoesNotExist": { "account_id": "nobody.testnet" } } } } });
@@ -822,8 +809,6 @@ fn unrelated_failed_tx(tx_hash: &str) -> Value {
     })
 }
 
-/// A third party hints a transaction at someone else's pending
-/// requirement through the observation route.
 async fn third_party_hint(app: &axum::Router, memo: &str, tx_hash: &str) -> Reply {
     send(
         app,
@@ -984,8 +969,6 @@ async fn dev_only_routes_refuse_under_the_near_provider() {
 
 // ----- payment decision records ----------------------------------------------
 
-/// A fixed signing seed so every test in this section can verify what the
-/// server signed. The key is test-only and never leaves the process.
 fn decision_signer() -> DecisionSigner {
     DecisionSigner::from_seed([7u8; 32])
 }

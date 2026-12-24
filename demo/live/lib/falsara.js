@@ -22,7 +22,6 @@ export function falsaraUrl(env = process.env) {
   return String(env.FALSARA_URL || "https://api.falsara.online").replace(/\/$/, "");
 }
 
-/** Sample findings the button can buy a check for. */
 export const SAMPLES = {
   "admin-drain": {
     label: "An admin can drain the vault",
@@ -46,7 +45,6 @@ function decode(raw) {
   }
 }
 
-/** The checks the agent makes before it signs anything. */
 export function acceptableRequirement(accepted, { payees, perCallMax }) {
   if (!accepted || typeof accepted !== "object") return "no requirement";
   if (accepted.scheme !== "exact" || accepted.network !== "near:mainnet") return "not an exact NEAR mainnet payment";
@@ -184,7 +182,6 @@ export async function buyFalsaraCheck({ sample = "admin-drain", env = process.en
   };
 }
 
-/** Live view for the page: the wallet's USDC budget and Falsara's status. */
 export async function falsaraStatus(env = process.env, fetchImpl = fetch) {
   const url = falsaraUrl(env);
   let health = null;

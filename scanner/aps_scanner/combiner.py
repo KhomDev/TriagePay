@@ -1,21 +1,3 @@
-"""Deterministic combiner of Stage A (doctrine gates) and Stage B (model).
-
-Decision order: rejected < held < needs_evidence < supported. The final
-decision is the minimum of the two stages, so the model can lower a
-decision or ask for evidence, but can never raise one past Stage A
-(standing rule S9). Stage B maps its probability through two thresholds:
-
-- p < t_low                -> rejected
-- t_low <= p <= t_high     -> needs_evidence
-- p > t_high               -> supported
-
-A Stage B result that is not "ok" (fail-closed, unavailable) counts as
-needs_evidence. When Stage B did not run, the final decision is Stage A's.
-
-The default thresholds (0.35 / 0.65) are untuned until prompt 05 tunes
-them on the public benchmark split.
-"""
-
 from dataclasses import dataclass
 
 REJECTED = "rejected"
@@ -59,12 +41,10 @@ def rank(decision: str) -> int:
 
 
 def minimum(first: str, second: str) -> str:
-    """The lower of two decisions in DECISION_ORDER."""
     return first if rank(first) <= rank(second) else second
 
 
 def stage_b_decision(status: str, probability, thresholds: Thresholds = DEFAULT_THRESHOLDS):
-    """Stage B's decision, or None when Stage B did not run."""
     if status == STAGE_B_NOT_RUN:
         return None
     if status != STAGE_B_OK or probability is None:
@@ -77,7 +57,6 @@ def stage_b_decision(status: str, probability, thresholds: Thresholds = DEFAULT_
 
 
 def combine(stage_a_decision: str, stage_b: str | None) -> str:
-    """Final decision: Stage A alone, or the minimum of both stages."""
     rank(stage_a_decision)
     if stage_b is None:
         return stage_a_decision
@@ -85,14 +64,6 @@ def combine(stage_a_decision: str, stage_b: str | None) -> str:
 
 
 def confidence_band(final: str, stage_a: str, stage_b_status: str, stage_b) -> str:
-    """Confidence from agreement between the stages.
-
-    - rejected or held: low;
-    - needs_evidence: low when Stage B failed closed or was unavailable,
-      else medium;
-    - supported: high only when both stages ran and both say supported;
-      medium for a Stage A-only supported verdict.
-    """
     if final in (REJECTED, HELD):
         return "low"
     if final == NEEDS_EVIDENCE:
@@ -105,12 +76,6 @@ def confidence_band(final: str, stage_a: str, stage_b_status: str, stage_b) -> s
 
 
 def benchmark_score(stage_b_status: str, probability, penalty_factor: float):
-    """The benchmark score.
-
-    - Stage B ok: probability times the Stage A penalty factor;
-    - Stage B not run: the Stage A penalty factor alone (Stage A-only mode);
-    - Stage B failed closed or unavailable: None (an unpredicted row).
-    """
     if stage_b_status == STAGE_B_NOT_RUN:
         return round(penalty_factor, 6)
     if stage_b_status != STAGE_B_OK or probability is None:

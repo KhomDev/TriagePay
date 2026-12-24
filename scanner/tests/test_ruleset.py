@@ -1,6 +1,3 @@
-"""Scanner-side ruleset tests: fail-closed loading, hash stamping,
-mutation sensitivity, and replay stability."""
-
 import json
 import pathlib
 

@@ -1,11 +1,3 @@
-//! SQLite backend: one database file holds the journal, the snapshots,
-//! the caller registry and the NEP-413 nonce table.
-//!
-//! The `events` table is append-only at the database level: triggers
-//! abort every UPDATE and DELETE. That stops accidental writes through
-//! SQL; it does not stop someone who can drop the triggers, which is what
-//! the hash chain is for.
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -15,10 +7,8 @@ use crate::callers::{validate_caller_id, CallerRecord, CallerTable};
 use crate::error::StoreError;
 use crate::journal::{LedgerStore, SnapshotRow, StoredEvent};
 
-/// On-disk schema version.
 pub const SCHEMA_VERSION: &str = "1";
 
-/// Snapshots kept after each write (older ones are pruned).
 const SNAPSHOTS_KEPT: i64 = 3;
 
 const SCHEMA: &str = "
@@ -57,19 +47,16 @@ CREATE TABLE IF NOT EXISTS nonces (
 );
 ";
 
-/// A SQLite-backed store.
 pub struct SqliteStore {
     conn: Connection,
 }
 
 impl SqliteStore {
-    /// Open or create the database file.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
         let conn = Connection::open(path)?;
         Self::init(conn, true)
     }
 
-    /// A private in-memory database, for tests.
     pub fn open_in_memory() -> Result<Self, StoreError> {
         let conn = Connection::open_in_memory()?;
         Self::init(conn, false)
@@ -101,8 +88,6 @@ impl SqliteStore {
         Ok(SqliteStore { conn })
     }
 
-    /// Write a consistent copy of the whole database to `out` (which must
-    /// not exist). Safe while the service runs.
     pub fn backup_to(&self, out: impl AsRef<Path>) -> Result<(), StoreError> {
         let target = out
             .as_ref()
@@ -112,9 +97,6 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// Consume a NEP-413 nonce for an account. Returns true when the nonce
-    /// is fresh (and records it until `expires_at_ms`), false on replay.
-    /// Expired nonces are pruned first.
     pub fn consume_nonce(
         &self,
         account_id: &str,

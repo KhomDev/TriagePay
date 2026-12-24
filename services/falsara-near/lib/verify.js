@@ -39,12 +39,6 @@ function succeeded(status) {
     || Object.prototype.hasOwnProperty.call(status, "SuccessReceiptId"));
 }
 
-/**
- * Match one transaction against the terms and the memo, without the block
- * time. Returns { status, ... } where status is one of
- * "confirmed" | "pending" | "failed" | "mismatch".
- */
-/** The FunctionCall actions of a receipt body, as [method, deposit] pairs. */
 function functionCalls(body) {
   const actions = body && body.receipt && body.receipt.Action && body.receipt.Action.actions;
   if (!Array.isArray(actions)) return null;
@@ -135,7 +129,6 @@ function unknownTransaction(error) {
   return cause === "UNKNOWN_TRANSACTION" || /doesn't exist|UNKNOWN_TRANSACTION/.test(String(error && error.message));
 }
 
-/** Read the transaction, falling back to the archival node for old ones. */
 async function readTransaction(endpoints, txHash, signerId, fetchImpl) {
   const params = { tx_hash: txHash, sender_account_id: signerId, wait_until: "FINAL" };
   let lastError = null;
@@ -164,11 +157,6 @@ async function blockTimeUnix(endpoints, blockHash, fetchImpl) {
   return null;
 }
 
-/**
- * Verify a payment. Returns { status, ... }; status "confirmed" means the
- * memo's transfer is final, exact, from the asset contract, and landed
- * before `expiresAt`.
- */
 export async function verifyPayment({ endpoints, terms, memo, txHash, signerId, expiresAt, fetchImpl = fetch }) {
   let result;
   try {

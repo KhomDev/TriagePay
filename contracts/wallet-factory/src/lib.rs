@@ -1,26 +1,3 @@
-//! Factory for TriagePay policy wallets.
-//!
-//! `create_wallet(name)` is payable. It requires a 1 NEAR service fee plus
-//! the NEAR the new account locks: one copy of the policy-wallet wasm, the
-//! initial state, and a working balance so later holds can be stored. Any
-//! excess is refunded. The fee is paid to `fee_recipient` only after `new`
-//! succeeds. If creation fails, the callback refunds the fee and the stake,
-//! so the user receives the whole attachment back (gas aside).
-//!
-//! Each wallet is `<name>.<factory>`. The batch is `create_account`,
-//! `transfer`, `deploy_contract` of the embedded wasm, and `new`.
-//!
-//! The wallet owner recovers that NEAR with the wallet's own `close`: pause
-//! the wallet, withdraw every token, then `close(beneficiary)`. Account
-//! deletion returns the code stake, the state stake, and the working
-//! balance.
-//!
-//! Global contracts (`deploy_global_contract` / `use_global_contract`) stay
-//! behind the `global-contracts` feature and are off by default.
-//!
-//! The factory is deployed to `triagepay.hlpok1lad.tg`. This crate does not
-//! deploy itself.
-
 pub mod accounting;
 
 #[cfg(test)]
@@ -32,47 +9,26 @@ use near_sdk::json_types::Base64VecU8;
 use near_sdk::json_types::U128;
 use near_sdk::{assert_one_yocto, env, near, AccountId, Gas, NearToken, PanicOnDefault, Promise};
 
-/// Service fee charged for each wallet, in yoctoNEAR. 1 NEAR.
 pub const SERVICE_FEE: u128 = 1_000_000_000_000_000_000_000_000;
-/// Default account that receives [`SERVICE_FEE`].
 pub const DEFAULT_FEE_RECIPIENT: &str = "hlpok1lad.tg";
-/// Account this factory is deployed to.
 pub const FACTORY_ACCOUNT: &str = "triagepay.hlpok1lad.tg";
-/// Circle native USDC on NEAR mainnet. See `policy-wallet::USDC_MAINNET`.
 pub const USDC_MAINNET: &str = "17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1";
-/// NEP-141 wrapper for native NEAR.
 pub const WRAP_NEAR: &str = "wrap.near";
 
-/// YoctoNEAR locked per byte of account state on mainnet.
 pub const STORAGE_BYTE_COST: u128 = 10_000_000_000_000_000_000;
-/// Bytes of state a fresh wallet locks, on top of its code. Measured in
-/// sandbox for a long name: 281 bytes. 1_000 bytes covers a 64-character
-/// owner and the 64-character USDC account id.
 pub const WALLET_STATE_BYTES: u64 = 1_000;
-/// Liquid NEAR left on the new wallet so an agent and a few holds can be
-/// stored. Without it the third hold fails with `LackBalanceForState`.
 pub const WORKING_BALANCE: u128 = 300_000_000_000_000_000_000_000;
 
-/// Length of the wasm-opt `-Oz` policy-wallet binary that `create_wallet` deploys.
 pub const WALLET_CODE_LEN: u64 = 219_653;
-/// sha256 of that binary. The factory stores it compressed and inflates it
-/// in `create_wallet`, so the factory account does not lock a second full copy.
-/// The cargo registry directory name is remapped away, so two machines with
-/// different `index.crates.io-*` folders produce this same hash.
 pub const WALLET_CODE_SHA256: &str =
     "cb4f94697d30bf18b3f887694ec78b9eeb6992a508e02ea4c3cb39b212fc5974";
 #[cfg(not(feature = "global-contracts"))]
 const WALLET_CODE_ZLIB: &[u8] = include_bytes!("../res/policy_wallet.wasm.zlib");
 
-/// Gas for the new wallet's `new`.
 const GAS_INIT: Gas = Gas::from_tgas(40);
-/// Gas for the factory callback.
 const GAS_CALLBACK: Gas = Gas::from_tgas(30);
-/// Gas for publishing the global contract.
 #[cfg(feature = "global-contracts")]
 const GAS_PUBLISH: Gas = Gas::from_tgas(50);
-/// Minimum gas the caller must attach to `create_wallet`. Deploying the
-/// wasm needs the headroom above the init call and the callback.
 const GAS_MIN_CREATE: Gas = Gas::from_tgas(250);
 
 const ERR_NOT_OWNER: &str = "ERR_NOT_OWNER";
@@ -95,7 +51,6 @@ pub struct WalletFactory {
     owner: AccountId,
     fee: u128,
     fee_recipient: AccountId,
-    /// sha256 of the published policy-wallet Wasm. `None` until publish.
     code_hash: Option<[u8; 32]>,
     paused: bool,
     default_tokens: Vec<AccountId>,
@@ -105,25 +60,15 @@ pub struct WalletFactory {
 #[near(serializers = [json])]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreateCostView {
-    /// Service fee, in yoctoNEAR.
     pub fee: U128,
-    /// Wasm stake, in yoctoNEAR. Zero when `global-contracts` is enabled.
     pub code: U128,
-    /// Initial-state stake, in yoctoNEAR.
     pub state: U128,
-    /// Liquid NEAR left on the wallet for later state growth.
     pub working: U128,
-    /// `code + state + working`. `close` on the wallet returns this.
     pub storage: U128,
-    /// Exact deposit `create_wallet` requires. Any more is refunded.
     pub total: U128,
-    /// True while `create_wallet` is refused.
     pub paused: bool,
-    /// Account that receives the fee after a successful create.
     pub fee_recipient: AccountId,
-    /// Embedded wasm length, or zero when creation uses a global contract.
     pub code_bytes: u64,
-    /// Hex sha256 of a published global contract, or null.
     pub code_hash_hex: Option<String>,
 }
 
@@ -144,7 +89,6 @@ pub struct FactoryConfigView {
 
 #[near(event_json(standard = "triagepay_factory"))]
 pub enum FactoryEvent {
-    /// A wallet account was created and initialized.
     #[event_version("1.0.0")]
     WalletCreated {
         wallet_id: AccountId,
@@ -152,7 +96,6 @@ pub enum FactoryEvent {
         fee: U128,
         storage: U128,
     },
-    /// Creation failed and the user was refunded fee + storage.
     #[event_version("1.0.0")]
     WalletCreationFailed {
         wallet_id: AccountId,
@@ -169,8 +112,6 @@ fn byte_cost(bytes: u64) -> u128 {
     u128::from(bytes) * STORAGE_BYTE_COST
 }
 
-/// Code bytes deployed onto each wallet. Zero when the global-contract
-/// feature is on, because the wallet then stores only a hash reference.
 pub fn wallet_code_bytes() -> u64 {
     #[cfg(feature = "global-contracts")]
     {
@@ -182,7 +123,6 @@ pub fn wallet_code_bytes() -> u64 {
     }
 }
 
-/// The wasm deployed onto each wallet. Empty when `global-contracts` is on.
 pub fn embedded_wallet_code() -> Vec<u8> {
     #[cfg(feature = "global-contracts")]
     {
@@ -213,7 +153,6 @@ fn digest_matches(digest: &[u8]) -> bool {
         })
 }
 
-/// NEAR locked on the new wallet: code, initial state, and working balance.
 pub fn stake_yocto() -> u128 {
     byte_cost(wallet_code_bytes())
         .saturating_add(byte_cost(WALLET_STATE_BYTES))
@@ -245,7 +184,6 @@ fn hex_hash(hash: &[u8; 32]) -> String {
 
 #[near]
 impl WalletFactory {
-    /// Initialize the factory. Callable once, by the factory account.
     #[init]
     #[private]
     pub fn new(owner: AccountId, fee_recipient: AccountId, default_tokens: Vec<AccountId>) -> Self {
@@ -263,12 +201,6 @@ impl WalletFactory {
         }
     }
 
-    /// Create `<name>.<this factory>` owned by the predecessor.
-    ///
-    /// Attach at least [`CreateCostView::total`] from [`get_create_cost`].
-    /// Any extra is refunded. The 1 NEAR fee is sent to `fee_recipient`
-    /// only after the wallet's `new` succeeds. A failed creation refunds
-    /// the fee and the storage as well.
     #[payable]
     pub fn create_wallet(&mut self, name: String) -> Promise {
         if self.paused {
@@ -328,8 +260,6 @@ impl WalletFactory {
             )
     }
 
-    /// Callback for [`create_wallet`]. On success, pay the fee. On failure,
-    /// refund fee + storage to the user. Never panics.
     #[private]
     pub fn on_wallet_created(
         &mut self,
@@ -372,8 +302,6 @@ impl WalletFactory {
         .emit();
     }
 
-    /// Publish `code` as a global contract by hash and remember that hash.
-    /// The burn (10x storage) is paid by this factory account.
     #[cfg(feature = "global-contracts")]
     #[payable]
     pub fn publish_wallet_code(&mut self, code: Base64VecU8) -> Promise {
@@ -393,8 +321,6 @@ impl WalletFactory {
             )
     }
 
-    /// Store the hash after a successful publish. A failed publish changes
-    /// nothing.
     #[cfg(feature = "global-contracts")]
     #[private]
     pub fn on_code_published(&mut self, hash: Vec<u8>) {
@@ -412,7 +338,6 @@ impl WalletFactory {
         self.code_hash = Some(code_hash);
     }
 
-    /// Point creation at an already published global-contract hash.
     #[cfg(feature = "global-contracts")]
     #[payable]
     pub fn update_wallet_code_hash(&mut self, code_hash_hex: String) {
@@ -420,7 +345,6 @@ impl WalletFactory {
         self.code_hash = Some(parse_hash(&code_hash_hex));
     }
 
-    /// Change the service fee. It must not overflow when added to storage.
     #[payable]
     pub fn set_fee(&mut self, fee: U128) {
         self.assert_owner();
@@ -430,7 +354,6 @@ impl WalletFactory {
         self.fee = fee.0;
     }
 
-    /// Change who receives the service fee.
     #[payable]
     pub fn set_fee_recipient(&mut self, fee_recipient: AccountId) {
         self.assert_owner();
@@ -440,22 +363,18 @@ impl WalletFactory {
         self.fee_recipient = fee_recipient;
     }
 
-    /// Refuse `create_wallet` until [`resume_creation`].
     #[payable]
     pub fn pause_creation(&mut self) {
         self.assert_owner();
         self.paused = true;
     }
 
-    /// Allow `create_wallet` again.
     #[payable]
     pub fn resume_creation(&mut self) {
         self.assert_owner();
         self.paused = false;
     }
 
-    /// Exact deposit for one wallet: the 1 NEAR fee plus refundable storage
-    /// (code, initial state, and the working balance).
     pub fn get_create_cost(&self) -> CreateCostView {
         let code = byte_cost(wallet_code_bytes());
         let state = byte_cost(WALLET_STATE_BYTES);
@@ -476,7 +395,6 @@ impl WalletFactory {
         }
     }
 
-    /// Factory configuration.
     pub fn get_config(&self) -> FactoryConfigView {
         FactoryConfigView {
             owner: self.owner.clone(),
@@ -492,7 +410,6 @@ impl WalletFactory {
         }
     }
 
-    /// The account id `create_wallet` would use, or null when `name` is invalid.
     pub fn get_wallet_id(&self, name: String) -> Option<String> {
         wallet_account_id(env::current_account_id().as_str(), &name).ok()
     }

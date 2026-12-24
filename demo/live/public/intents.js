@@ -13,7 +13,6 @@ export const QUOTE_PATH = "/v0/quote";
 export const SUBMIT_PATH = "/v0/deposit/submit";
 export const STATUS_PATH = "/v0/status";
 
-/** Circle native USDC on NEAR. GET /v0/tokens on 2026-11-13 listed this contract as symbol USDC, 6 decimals. */
 export const USDC_CONTRACT = "17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1";
 
 export function usdcToken(tokens) {
@@ -34,10 +33,6 @@ export function toAtomic(amount, decimals) {
   return digits;
 }
 
-/**
- * Body for POST /v0/quote. `destinationAsset` is the assetId from GET /v0/tokens,
- * not a string I assembled. `dry: true` returns numbers and no deposit address.
- */
 export function quoteRequest({
   originAsset,
   destinationAsset,
@@ -67,11 +62,6 @@ export function quoteRequest({
   };
 }
 
-/**
- * The NEAR call that sends a NEP-141 deposit to the quote's deposit address.
- * Only for an origin token that has a NEAR contract. Other chains are sent
- * from that chain's own wallet; this function does not invent those transfers.
- */
 export function nearDepositCall({ contract, depositAddress, amount, memo }) {
   if (!contract || !depositAddress || !amount) {
     throw new Error("contract, deposit address, and amount are required");

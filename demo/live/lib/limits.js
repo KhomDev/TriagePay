@@ -34,15 +34,6 @@ export function takeLocalIp(ip, nowMs, limit = DEFAULT_IP_LIMIT, windowMs = DEFA
   return { allowed: true, code: null, source: "instance" };
 }
 
-/**
- * The caller's address for rate limits (red-team RT-06).
- *
- * On Vercel the platform sets x-vercel-forwarded-for / x-real-ip itself
- * and overwrites any client-sent value, so those are trusted there. The
- * local server (server.mjs) puts the socket address in x-triagepay-peer
- * after deleting any client copy. Nowhere else is a client-supplied
- * forwarding header trusted: elsewhere every caller shares one bucket.
- */
 export function clientIp(request, env = process.env) {
   if (!request || !request.headers || typeof request.headers.get !== "function") return "unknown";
   const header = (name) => {
@@ -76,11 +67,6 @@ async function rollback(store, keys) {
   }
 }
 
-/**
- * Reserve one signed attempt.
- * `chain` is the result of assessCooldown over indexed timestamps, or null.
- * When `store` is set and errors, this throws so the caller fails closed.
- */
 export async function reserveAttempt({
   store,
   nowMs,

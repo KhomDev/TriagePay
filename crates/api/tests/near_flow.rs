@@ -1,9 +1,3 @@
-//! Route-level tests for the NEAR payment provider: the full funding
-//! path over the HTTP API against a deterministic stub JSON-RPC server
-//! (offline, loopback only). Mirrors the mock provider's payment_flow
-//! suite: a memo-bound, on-chain-verified deposit funds credit exactly
-//! once, and hints/amount mismatches never fund.
-
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -149,8 +143,6 @@ async fn balances_of(app: axum::Router, account: &str) -> Value {
     body_json(response).await
 }
 
-/// A finalized direct ft_transfer in the EXPERIMENTAL_tx_status shape:
-/// the token receipt carries the nep141 event the verifier binds to.
 fn store_tx(cell: &Arc<Mutex<Option<Value>>>, memo: &str, amount: &str) {
     let args = json!({"receiver_id": GATEWAY, "amount": amount, "memo": memo});
     let args_base64 = base64::engine::general_purpose::STANDARD.encode(args.to_string().as_bytes());
@@ -352,10 +344,6 @@ async fn near_mock_scenarios_and_foreign_assets_are_rejected() {
     assert_eq!(status, 400, "{error}");
 }
 
-/// Red-team RT-01: with a provider that settles real payments, the server
-/// prices a reservation from its price book. A caller-chosen amount below
-/// the price is refused, an unsold SKU is refused, and an omitted amount
-/// reserves exactly the book price.
 #[tokio::test]
 async fn near_reservations_are_priced_by_the_server() {
     let (url, cell) = stub_server();

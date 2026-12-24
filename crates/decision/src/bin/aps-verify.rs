@@ -1,21 +1,3 @@
-//! `aps-verify`: the local payment decision record verifier.
-//!
-//! ```text
-//! aps-verify verify --record <path|-> [--public-key <hex>]... [--pretty]
-//! aps-verify public-key --seed <hex>
-//!
-//! Exit codes:
-//!   0  valid_signature_consistent
-//!   1  any other overall status (invalid, unverified, unsigned, inconsistent)
-//!   2  usage error
-//! ```
-//!
-//! `public-key` derives the `ed25519:<hex>` key a verifier trusts from a
-//! 32-byte hex seed. The seed is used in memory and never written; passing a
-//! real seed on a command line leaves it in shell history, so prefer the
-//! `APS_DECISION_SIGNING_KEY` variable at signing time and keep the seed
-//! offline.
-
 use std::process::ExitCode;
 
 use serde_json::json;

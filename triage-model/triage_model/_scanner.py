@@ -1,11 +1,3 @@
-"""Make the sibling aps_scanner package importable (stdlib only, no install).
-
-The repository ships its Python packages side by side without an install
-step. When ``aps_scanner`` is not already importable, the sibling
-``scanner/`` directory of this checkout (or APS_SCANNER_DIR) is appended to
-sys.path.
-"""
-
 import os
 import pathlib
 import sys

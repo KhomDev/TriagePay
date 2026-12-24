@@ -1,5 +1,3 @@
-"""Compatibility checker tests."""
-
 from knowledge_compiler.compat import check
 
 

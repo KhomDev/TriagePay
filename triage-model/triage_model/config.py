@@ -1,18 +1,3 @@
-"""Environment configuration (names only; values are never logged).
-
-- APS_LIVE_MODEL=1 together with NEARAI_API_KEY enables live calls;
-- APS_TRIAGE_MODEL_ID overrides the pinned model id;
-- APS_NEARAI_BASE_URL overrides the gateway base URL (https only);
-- APS_TRIAGE_CASSETTES names a cassette directory for replay;
-- APS_TRIAGE_CACHE_DIR names the response-cache directory.
-
-The default model is a pinned canonical id from the NEAR AI Cloud
-catalogue recorded in docs/research/near-ai-cloud.md (2026-10-21): a
-TEE-backed ("vllm", verifiable) model that lists structured outputs. The
-spike that would confirm or replace it is pending the API key
-(docs/engine/model-selection.md).
-"""
-
 from .client import DEFAULT_BASE_URL
 
 LIVE_ENV = "APS_LIVE_MODEL"

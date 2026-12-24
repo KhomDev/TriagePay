@@ -1,22 +1,9 @@
-//! JSON DTOs crossing the wire boundary.
-//!
-//! Money rule: every `Amount` serializes as an object carrying both the
-//! atomic units (a decimal string of u128 atomic units, safe for
-//! JavaScript consumers) and a display-only decimal string formatted at
-//! the settlement width. Atomic units are the source of truth; the
-//! decimal rendering is never parsed back.
-//!
-//! Request bodies are strict: `serde(deny_unknown_fields)` plus explicit
-//! string types for money, so a JSON number where a string is expected is
-//! a 400, not a silent coercion.
-
 use aps_core::{
     Amount, Balances, DepositReceipt, JobSnapshot, RefundReceipt, Reservation, Settlement,
     SETTLEMENT_DECIMALS,
 };
 use serde::{Deserialize, Serialize};
 
-/// One money value on the wire: atomic units plus display decimal.
 #[derive(Debug, Serialize)]
 pub struct AmountJson {
     pub atomic: String,
@@ -32,7 +19,6 @@ impl From<Amount> for AmountJson {
     }
 }
 
-/// Balance snapshot of one account.
 #[derive(Debug, Serialize)]
 pub struct BalancesJson {
     pub available: AmountJson,
@@ -54,23 +40,18 @@ impl From<Balances> for BalancesJson {
     }
 }
 
-/// `GET /health` response.
 #[derive(Debug, Serialize)]
 pub struct HealthResponse {
     pub status: &'static str,
 }
 
-/// `POST /accounts/{account_id}/deposits` request.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DepositRequest {
-    /// Atomic units of credit to add, as a decimal string.
     pub amount_atomic: String,
-    /// Caller-scoped idempotency key.
     pub idempotency_key: String,
 }
 
-/// `POST /accounts/{account_id}/deposits` receipt.
 #[derive(Debug, Serialize)]
 pub struct DepositReceiptJson {
     pub account: String,
@@ -90,9 +71,6 @@ impl From<DepositReceipt> for DepositReceiptJson {
     }
 }
 
-/// Parse a wire amount: a non-negative u128 in atomic units, encoded as
-/// a JSON string. Anything else (fractions, signs, whitespace, numbers)
-/// is a 400 validation error before it can reach the ledger.
 pub(crate) fn parse_amount_atomic(raw: &str) -> Result<Amount, crate::error::ApiError> {
     let units: u128 = raw.parse().map_err(|_| {
         crate::error::ApiError::validation(format!(
@@ -102,24 +80,16 @@ pub(crate) fn parse_amount_atomic(raw: &str) -> Result<Amount, crate::error::Api
     Ok(Amount::from_atomic(units))
 }
 
-/// `POST /reservations` request.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReservationRequest {
-    /// Account whose available credit is locked.
     pub account_id: String,
-    /// What the credit pays for, e.g. a scan SKU from the price book.
     pub sku: String,
-    /// Optional. Atomic units to lock, as a decimal string. The server
-    /// charges the SKU's price-book price; a value that differs is a 400
-    /// (except with the mock provider, as a development override).
     #[serde(default)]
     pub amount_atomic: Option<String>,
-    /// Caller-scoped idempotency key.
     pub idempotency_key: String,
 }
 
-/// `POST /reservations` receipt.
 #[derive(Debug, Serialize)]
 pub struct ReservationJson {
     pub job_id: String,
@@ -143,15 +113,12 @@ impl From<Reservation> for ReservationJson {
     }
 }
 
-/// `POST /jobs/{job_id}/settlements` request.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SettlementRequest {
-    /// 64 hex characters binding the settlement to its report content.
     pub report_hash_hex: String,
 }
 
-/// `POST /jobs/{job_id}/settlements` receipt.
 #[derive(Debug, Serialize)]
 pub struct SettlementJson {
     pub job_id: String,
@@ -173,15 +140,12 @@ impl From<Settlement> for SettlementJson {
     }
 }
 
-/// `POST /jobs/{job_id}/refunds` request.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RefundRequest {
-    /// Why the reserved credit is being returned.
     pub reason: String,
 }
 
-/// `POST /jobs/{job_id}/refunds` receipt.
 #[derive(Debug, Serialize)]
 pub struct RefundReceiptJson {
     pub job_id: String,
@@ -203,7 +167,6 @@ impl From<RefundReceipt> for RefundReceiptJson {
     }
 }
 
-/// `GET /jobs/{job_id}` snapshot.
 #[derive(Debug, Serialize)]
 pub struct JobSnapshotJson {
     pub job_id: String,
@@ -229,7 +192,6 @@ impl From<JobSnapshot> for JobSnapshotJson {
     }
 }
 
-/// `POST /jobs/{job_id}/start` response.
 #[derive(Debug, Serialize)]
 pub struct JobStateJson {
     pub job_id: String,

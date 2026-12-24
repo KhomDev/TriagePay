@@ -1,6 +1,3 @@
-"""Engine v2: report v2 fields, Stage B fail-closed handling, leakage guard,
-and the injection property (an embedded instruction never raises a decision)."""
-
 import json
 
 import pytest

@@ -218,7 +218,6 @@ export function archivalFor(rpcUrl) {
   }
 }
 
-/** An RPC read that retries on the archival node when the regular one fails. */
 export async function historyRpc(rpcUrl, method, params) {
   try {
     return await rpc(rpcUrl, method, params);

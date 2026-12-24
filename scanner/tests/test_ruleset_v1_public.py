@@ -1,5 +1,3 @@
-"""rules-v1.public loading, schema-2 fail-closed checks, and registry sync."""
-
 import copy
 import hashlib
 import importlib.util

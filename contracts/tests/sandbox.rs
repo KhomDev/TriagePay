@@ -1,20 +1,3 @@
-//! Sandbox integration tests for the policy wallet, over near-workspaces.
-//!
-//! Status: written for Linux CI. near-sandbox has no Windows build, so on
-//! Windows every test is compiled and reported as ignored; none of these
-//! tests has been executed on a Windows host.
-//!
-//! Prerequisite: build both contracts first (see docs/contracts/build.md).
-//! From the `contracts/` workspace root:
-//!
-//! ```text
-//! (cd policy-wallet && cargo near build non-reproducible-wasm --locked --no-abi)
-//! (cd test-token    && cargo near build non-reproducible-wasm --locked --no-abi)
-//! cargo test -p sandbox-tests
-//! ```
-//!
-//! `POLICY_WALLET_WASM` and `TEST_TOKEN_WASM` override the artifact paths.
-
 use aps_core::Amount;
 use aps_near::rpc::{parse_tx_outcome, TxOutcome};
 use aps_near::{check_outcome, Verification};
@@ -55,14 +38,11 @@ fn wasm(name: &str, env_var: &str) -> Vec<u8> {
     })
 }
 
-/// A deployed wallet with one agent, one funded token and one payee.
 struct Env {
     worker: Worker<Sandbox>,
     root: Account,
     owner: Account,
-    /// The agent signing with a function-call key limited to `pay`.
     agent: Account,
-    /// The same agent account signing with its full-access key.
     agent_full: Account,
     gateway: Account,
     wallet: Account,
@@ -277,8 +257,6 @@ impl Env {
             .await?)
     }
 
-    /// Wallet balance, payee balance and agent spend, for "nothing moved"
-    /// assertions.
     async fn snapshot(&self) -> Result<(u128, u128, u128), Box<dyn std::error::Error>> {
         Ok((
             self.balance(self.wallet.id()).await?,
@@ -306,8 +284,6 @@ fn assert_refused(res: &ExecutionFinalResult, code: &str) {
     assert!(failures.contains(code), "expected {code} in {failures}");
 }
 
-/// Refused at the transaction level (the node rejects it) or by the
-/// contract: either way the call must not succeed.
 fn assert_not_success(res: Result<ExecutionFinalResult, near_workspaces::error::Error>) {
     if let Ok(r) = res {
         assert!(r.is_failure(), "call unexpectedly succeeded");
@@ -1026,8 +1002,6 @@ async fn pay_only_key_cannot_call_review_methods() -> TestResult {
     Ok(())
 }
 
-/// The sandbox node answers `EXPERIMENTAL_tx_status`. The adapter's first
-/// choice, `tx_status`, is a later method and this node rejects it.
 fn sandbox_tx_outcome(url: &str, tx_hash: &str, signer_id: &str) -> TxOutcome {
     let body = json!({
         "jsonrpc": "2.0",
@@ -1111,8 +1085,6 @@ async fn x402_verifier_accepts_the_token_event_and_ignores_a_moved_log() -> Test
     Ok(())
 }
 
-/// A hijacked agent used to fill the review queue and the daily cap.
-/// Holds must not spend the cap, and one agent cannot take every slot.
 #[tokio::test]
 #[cfg_attr(windows, ignore = "near-sandbox has no Windows build")]
 async fn hijacked_agent_cannot_fill_the_queue_or_the_daily_budget() -> TestResult {

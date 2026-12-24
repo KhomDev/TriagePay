@@ -10,10 +10,8 @@ import { keccak256Hex } from "./keccak.js";
 
 export const TESTNET_SIGNER = "v1.signer-prod.testnet";
 export const MAINNET_SIGNER = "v1.signer";
-/** Circle's published USDC on Base Sepolia. Not called from this package. */
 export const BASE_SEPOLIA_USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
 
-/** ABI-encoded `transfer(address,uint256)` calldata. `amount` is a uint256. */
 export function erc20TransferCalldata(to, amount) {
   const addr = String(to || "").toLowerCase().replace(/^0x/, "");
   if (!/^[0-9a-f]{40}$/.test(addr)) throw new Error("recipient must be a 20-byte hex address");
@@ -23,11 +21,6 @@ export function erc20TransferCalldata(to, amount) {
   return "0x" + selector + addr.padStart(64, "0") + units.toString(16).padStart(64, "0");
 }
 
-/**
- * Arguments for `sign` on the NEAR chain-signature contract.
- * `payloadHex` must already be the 32-byte keccak256 of the unsigned
- * EIP-1559 transaction. This function does not RLP-encode that transaction.
- */
 export function ecdsaSignRequest({ path = "base-sepolia-1", payloadHex, domainId = 0, testnet = true }) {
   const hex = String(payloadHex || "").toLowerCase().replace(/^0x/, "");
   if (!/^[0-9a-f]{64}$/.test(hex)) throw new Error("ECDSA payload must be 32 bytes of hex");

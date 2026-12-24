@@ -16,7 +16,6 @@ function digest(value) {
   return createHash("sha256").update(String(value)).digest();
 }
 
-/** True when the request carries the operator's owner-action token. */
 export function ownerAuthorized(request, env = process.env) {
   const expected = String(env.TRIAGEPAY_OWNER_ACTION_TOKEN || "").trim();
   if (expected.length < 16) return false;
@@ -48,11 +47,6 @@ function refuse(code, message, retry) {
   return new DemoError(code, message, 429, { retry_after_seconds: retry });
 }
 
-/**
- * Count one outbound model call before it is made. Throws 429 when the
- * caller's address or the day is over budget. With a shared store the
- * counters are global; without one they are per instance.
- */
 export async function assertModelBudget(request, env = process.env, nowMs = Date.now()) {
   const { perIp, perDay, windowMs } = modelLimits(env);
   const ip = clientIp(request);

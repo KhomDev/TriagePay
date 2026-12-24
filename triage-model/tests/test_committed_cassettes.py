@@ -1,13 +1,3 @@
-"""The committed cassettes replay the repository's synthetic findings.
-
-They were recorded on 2026-11-12 against NEAR AI Cloud with the pinned
-default model, from the demo envelope and the four findings in
-agents/demo/findings (all synthetic). A change to the prompt, the output
-schema or the default model changes the request digest; the replay then
-misses and Stage B fails closed. This test turns that silent fallback into
-a failure, so the cassettes are re-recorded with the change.
-"""
-
 import json
 import pathlib
 

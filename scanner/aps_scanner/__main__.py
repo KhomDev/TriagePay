@@ -1,27 +1,3 @@
-"""Command-line scan bridge used by the Rust gateway.
-
-Reads one finding envelope as JSON on stdin and writes the public report
-JSON on stdout. Exit codes (unchanged from v1):
-
-- 0: a report was produced (the decision may be any of supported,
-     needs_evidence, held, or rejected; payment covers the scan, not the
-     verdict);
-- 2: the envelope failed validation; stdout carries {"errors": [...]};
-- 1: internal error (including a bad command line or a refused report);
-     the message goes to stderr.
-
-Engine selection:
-
-- a v1 envelope with no arguments runs the v1 engine and returns the v1
-  report, byte for byte as before;
-- a v2 envelope (``envelope_version: 2`` or any of hypothesis, source_ref,
-  code_context, program_rules) runs the v2 engine: Stage A only;
-- ``--sku triage.v2`` runs Stage A plus the Stage B model judge (v1
-  envelopes are mapped into v2). Without a configured model, Stage B is
-  "unavailable" and the decision is at most needs_evidence;
-- ``--engine v1|v2|auto`` forces the engine (auto is the default).
-"""
-
 import json
 import sys
 
@@ -57,7 +33,6 @@ def parse_args(argv):
 
 
 def run(raw, options, judge_loader=None):
-    """The CLI pipeline (stdin text in, (exit code, payload) out)."""
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError as err:

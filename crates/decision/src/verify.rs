@@ -1,24 +1,3 @@
-//! Offline verification of payment decision records.
-//!
-//! The verifier reports, separately:
-//!
-//! 1. whether the record is structurally valid ([`SchemaSection`]);
-//! 2. whether the record is in canonical form and whether the signed
-//!    digest matches ([`CanonSection`]);
-//! 3. whether the signature is valid under a caller-supplied trusted key
-//!    ([`SignatureSection`]);
-//! 4. whether the payment bindings are internally consistent
-//!    ([`BindingSection`]);
-//! 5. whether evidence commitments match ([`BindingSection`]);
-//! 6. what the settlement claim is and that the verifier did **not** re-read
-//!    the chain ([`SettlementSection`]).
-//!
-//! There is deliberately no single `VALID` status. [`VerificationReport::overall`]
-//! names the conjunction that was checked, and the limitations are printed
-//! on every report: a valid signature proves the holder of one key signed
-//! these bytes. It proves nothing about whether the issuer's checks were
-//! correct, whether its inputs were true, or whether the payment settled.
-
 use ed25519_dalek::{Signature as DalekSignature, VerifyingKey};
 use serde::Serialize;
 use serde_json::Value;
@@ -30,24 +9,19 @@ use crate::record::{
 };
 use crate::sign::{key_id_for, ALGORITHM};
 
-/// What the verifier never establishes, printed on every report.
 pub const LIMITATIONS: [&str; 3] = [
     "A valid ed25519 signature proves only that the holder of the listed public key signed this exact canonical record.",
     "It does not prove that the issuer performed its checks correctly, that its inputs were truthful, or that the record is complete.",
     "The verifier does not re-read NEAR; settlement facts are checked for internal consistency and commitment only.",
 ];
 
-/// A public key the caller trusts, supplied out of band.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrustedKey {
-    /// `key_id_for(public_key)`.
     pub key_id: String,
-    /// The 32-byte ed25519 public key.
     pub public_key: [u8; 32],
 }
 
 impl TrustedKey {
-    /// Build a trusted key from 32 bytes of lowercase hex.
     pub fn ed25519_hex(text: &str) -> Result<Self, String> {
         let public_key = hex::decode_array::<32>(text.trim())
             .map_err(|_| "trusted public key must be 32 bytes of lowercase hex".to_string())?;
@@ -58,64 +32,47 @@ impl TrustedKey {
     }
 }
 
-/// Schema validation result.
 #[derive(Debug, Clone, Serialize)]
 pub struct SchemaSection {
     pub ok: bool,
     pub errors: Vec<String>,
 }
 
-/// Canonicalization result.
 #[derive(Debug, Clone, Serialize)]
 pub struct CanonSection {
     pub ok: bool,
-    /// True when the bytes handed to the verifier are already canonical.
     pub raw_is_canonical: bool,
-    /// True when the signature block's `signed_sha256` matches the
-    /// canonical signing payload.
     pub signed_digest_matches: bool,
     pub error: Option<String>,
 }
 
-/// Signature result.
 #[derive(Debug, Clone, Serialize)]
 pub struct SignatureSection {
-    /// `valid`, `invalid`, `unverified` or `unsigned`.
     pub state: &'static str,
     pub algorithm: Option<String>,
     pub key_id: Option<String>,
-    /// True when the record's key id matched a supplied trusted key.
     pub trusted_key: bool,
     pub reason: Option<String>,
 }
 
-/// Internal-consistency result (bindings or evidence).
 #[derive(Debug, Clone, Serialize)]
 pub struct BindingSection {
     pub ok: bool,
     pub problems: Vec<String>,
 }
 
-/// Settlement result.
 #[derive(Debug, Clone, Serialize)]
 pub struct SettlementSection {
-    /// The record's lifecycle state.
     pub claimed: Option<String>,
     pub receipt_present: bool,
     pub job_state: Option<String>,
-    /// True when the settlement facts passed the consistency checks above.
     pub internally_consistent: bool,
-    /// Always false: this verifier never reads the chain.
     pub independently_verified: bool,
     pub note: &'static str,
 }
 
-/// The full structured verdict.
 #[derive(Debug, Clone, Serialize)]
 pub struct VerificationReport {
-    /// `schema_invalid`, `signature_invalid`, `signature_unverified`,
-    /// `unsigned`, `valid_signature_consistent` or
-    /// `valid_signature_inconsistent`.
     pub overall: &'static str,
     pub record_id: Option<String>,
     pub schema: SchemaSection,
@@ -130,7 +87,6 @@ pub struct VerificationReport {
 
 const UNSIGNED_NOTE: &str = "the record is unsigned";
 
-/// Verify raw record bytes (UTF-8 JSON).
 pub fn verify_record_bytes(raw: &[u8], trusted: &[TrustedKey]) -> VerificationReport {
     let text = match std::str::from_utf8(raw) {
         Ok(text) => text,
@@ -147,14 +103,10 @@ pub fn verify_record_bytes(raw: &[u8], trusted: &[TrustedKey]) -> VerificationRe
     verify_record_value(&value, Some(raw), trusted)
 }
 
-/// Verify a record supplied as text.
 pub fn verify_record_str(text: &str, trusted: &[TrustedKey]) -> VerificationReport {
     verify_record_bytes(text.as_bytes(), trusted)
 }
 
-/// Verify a record already parsed into a JSON value. `raw` is the exact
-/// input text when it is available, so the report can state whether it was
-/// canonical.
 pub fn verify_record_value(
     value: &Value,
     raw: Option<&[u8]>,
@@ -739,9 +691,6 @@ fn issuer_assertions(record: &DecisionRecord) -> Vec<String> {
     assertions
 }
 
-/// The check ids the v1 TriagePay x402 profile can emit, in evaluation
-/// order. A verifier may use this list to recognise an incomplete record;
-/// it does not require every id to be present.
 pub const CHECK_IDS: [&str; 10] = [
     "payment.payload",
     "payment.network",

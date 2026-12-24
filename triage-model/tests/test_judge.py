@@ -1,5 +1,3 @@
-"""The Stage B judge over a scripted fake model and cassettes (offline)."""
-
 import json
 
 import pytest

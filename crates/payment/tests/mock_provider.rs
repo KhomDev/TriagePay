@@ -1,5 +1,3 @@
-//! Tests for the mock provider and the reconciliation logic.
-
 use aps_core::Amount;
 use aps_payment::{
     reconcile, AssetId, CreateIntent, IntentStatus, MockClock, MockProvider, MockScenario,

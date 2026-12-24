@@ -1,5 +1,3 @@
-//! Property tests for the policy core.
-
 use policy_core::{
     AgentPolicy, HoldQuota, PolicyError, ReleaseOutcome, Reservation, WalletGate,
     MAX_DAILY_HOLDS_PER_AGENT, MAX_OPEN_HOLDS_PER_AGENT, NANOS_PER_DAY,
@@ -12,14 +10,10 @@ const OPEN: WalletGate = WalletGate {
 };
 const PAYEE: &str = "gateway.near";
 
-/// One step of a random agent session.
 #[derive(Debug, Clone)]
 enum Op {
-    /// Try to pay `amount`.
     Pay(u128),
-    /// The downstream transfer of the n-th outstanding reservation failed.
     Fail(usize),
-    /// Time moves forward by this many nanoseconds.
     Advance(u64),
 }
 
@@ -32,9 +26,6 @@ fn op() -> impl Strategy<Value = Op> {
 }
 
 proptest! {
-    /// Random sequences of pay, downstream failure and time advance never
-    /// leave a window total above `daily_max`, and the sum of outstanding
-    /// reservations in the current window always equals the window total.
     #[test]
     fn spend_never_exceeds_daily_max(
         per_call in 1u128..=60_000,
@@ -83,8 +74,6 @@ proptest! {
         }
     }
 
-    /// Reserving and then releasing restores the exact prior state, for any
-    /// policy already positioned in the payment's window.
     #[test]
     fn reserve_then_release_restores_exact_state(
         per_call in 1u128..=u128::MAX / 4,
@@ -110,8 +99,6 @@ proptest! {
         }
     }
 
-    /// Crossing a UTC midnight resets the total to zero and moves the window
-    /// to the new day; staying inside the day changes nothing.
     #[test]
     fn rollover_resets_correctly(
         spent in 0u128..=200_000,
@@ -137,22 +124,13 @@ proptest! {
     }
 }
 
-/// One step of a session that mixes settled payments with holds.
 #[derive(Debug, Clone)]
 enum HoldOp {
-    /// Settle (reserve) `amount` to the allowlisted payee.
     Pay(u128),
-    /// Check a hold of `amount` and, when the check and the quota allow it,
-    /// remember the amount without reserving it.
     Hold(u128),
-    /// Approve the n-th open hold: reserve it now, or leave it queued when
-    /// the cap no longer allows it.
     Approve(usize),
-    /// Drop the n-th open hold. Spend does not change.
     Reject(usize),
-    /// The downstream transfer of the n-th outstanding reservation failed.
     Fail(usize),
-    /// Time moves forward by this many nanoseconds.
     Advance(u64),
 }
 
@@ -168,9 +146,6 @@ fn hold_op() -> impl Strategy<Value = HoldOp> {
 }
 
 proptest! {
-    /// Holds never increase the window total. Approving a hold reserves it
-    /// under the same caps as a direct payment. Open holds stay within the
-    /// per-agent cap, and a UTC day cannot create more than the quota.
     #[test]
     fn holds_never_consume_the_cap_until_approved(
         per_call in 1u128..=40_000,
