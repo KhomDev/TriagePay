@@ -34,8 +34,10 @@ The contracts have not had a professional audit.
 - The policy wallet and the wallet factory are deployed on NEAR mainnet
   with no access keys and no upgrade path. A contract fix ships as a new
   factory and new wallets, never as an upgrade. They are unaudited beta
-  contracts: use small amounts. A wallet accepts at most 100 USDC and
-  10 wNEAR through `ft_transfer_call`; a plain `ft_transfer` is not checked.
+  contracts: use small amounts. A factory-created wallet accepts at most
+  100 USDC and 10 wNEAR through `ft_transfer_call`; a plain `ft_transfer`
+  is not checked. The campaign wallet `tp-wallet.hlpok1lad.tg` is an older
+  build with no deposit cap at all.
 - The agent never holds a key that can move tokens: its function-call key
   can call only `pay` on its wallet, and every `pay` is checked on chain
   against the payee allowlist, the per-call cap and the per-day cap.
@@ -65,6 +67,9 @@ The contracts have not had a professional audit.
 - Client assertions are never accepted as proof of payment; credit is
   funded only from provider-observed confirmations.
 - URLs found in evidence fields are never fetched.
-- No floating-point value is used anywhere near money; balances are
-  integer atomic units.
+- No floating-point value is used to compute, compare or send an amount;
+  amounts are integer atomic units. Three operator scripts
+  (`agents/demo/demo.mjs`, `scripts/mainnet/budget.mjs`,
+  `scripts/mainnet/mainnet-e2e.mjs`) convert to floating point only to
+  print a number.
 
