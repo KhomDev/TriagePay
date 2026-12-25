@@ -8,7 +8,6 @@ What was built at NEAR HACKATHON is its NEAR integration: an x402 gateway that t
 
 | Do | See |
 |---|---|
-| Open https://triagepay-demo.vercel.app/ and press **Ask Falsara on mainnet** in step 3 | The agent gets a 402 from Falsara, pays 0.25 USDC through its policy wallet, and shows Falsara's verdict with the quoted gate reasons and the NearBlocks link. The wallet's cap allows six checks a day |
 | `curl -i -X POST https://api.falsara.online/v1/check-finding -H 'content-type: application/json' -d @finding.json` | `402` with a `PAYMENT-REQUIRED` header: `near:mainnet`, native USDC, 250000 atomic, payee `gateway.hlpok1lad.tg`, a memo bound to this finding |
 | The same request with a finding the gates cannot decide | `422 INCOMPLETE_NOT_CHARGED` with the missing evidence, and no payment requirement |
 | Open https://api.falsara.online/ | Falsara's page with live status |
@@ -21,7 +20,7 @@ What was built at NEAR HACKATHON is its NEAR integration: an x402 gateway that t
 |---|---|---|
 | NEAR x402 gateway | Vercel project `falsara-near`, public | [`services/falsara-near`](../../../services/falsara-near) in this repository |
 | Falsara core: request schemas, the two pinned gate binaries (static Linux builds), the verdict mapping | Vercel project `falsara-core`, answers only the gateway's internal token | Falsara's private repository; the serverless packaging was added in its `near` branch and built by its CI |
-| The paying agent | The TriagePay demo, `POST /api/falsara` | [`demo/live/lib/falsara.js`](../../../demo/live/lib/falsara.js) |
+| The paying agent (finished; the demo no longer offers this check) | The TriagePay demo, then `POST /api/falsara` | [`demo/live/lib/falsara.js`](../../../demo/live/lib/falsara.js) |
 
 The gateway keeps no state. The memo in each requirement is an HMAC over the route, the expiry, a nonce, the hash of the exact finding, the price, the payee, the asset and the network. A payment whose memo verifies for this body pays for this body; the same proof and body return the same verdict again; the same proof with another finding is refused (`proof_already_consumed`). A payment counts only when the transaction is final, the receipt was executed by the USDC contract itself and succeeded, its NEP-141 `ft_transfer` event pays the payee with that memo and exactly the price, and its block is earlier than the expiry. These are the rules of TriagePay's Rust verifier (`crates/near-adapter/src/verify.rs`), ported to JavaScript for a serverless host; the tests run them against the real mainnet receipts of an earlier payment.
 

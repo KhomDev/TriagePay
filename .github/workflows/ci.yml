@@ -139,5 +139,5 @@ jobs:
       - name: Falsara NEAR gateway
         working-directory: services/falsara-near
         run: npm test
-      - name: Mainnet watch script
-        run: node --test scripts/mainnet/live-check.test.mjs scripts/mainnet/budget.test.mjs scripts/mainnet/regrade.test.mjs examples/examples.test.mjs
+      - name: Mainnet scripts
+        run: node --test scripts/mainnet/budget.test.mjs scripts/mainnet/regrade.test.mjs examples/examples.test.mjs

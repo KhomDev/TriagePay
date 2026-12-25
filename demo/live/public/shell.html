@@ -7,11 +7,11 @@
 <meta name="theme-color" content="#07080c">
 <meta name="description" content="The agent signs. The contract decides. A spending wallet for AI agents on NEAR. Launch a prompt-injected payment and watch the contract refuse it.">
 <meta property="og:title" content="TriagePay — The agent signs. The contract decides.">
-<meta property="og:description" content="The agent signs. The contract decides. Live on NEAR testnet and mainnet.">
+<meta property="og:description" content="The agent signs. The contract decides. Live on NEAR testnet, proven on mainnet.">
 <meta property="og:image" content="/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="TriagePay — The agent signs. The contract decides.">
-<meta name="twitter:description" content="The agent signs. The contract decides. Live on NEAR testnet and mainnet.">
+<meta name="twitter:description" content="The agent signs. The contract decides. Live on NEAR testnet, proven on mainnet.">
 <meta name="twitter:image" content="/og.png">
 <meta name="vercel-toolbar" content="false">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
@@ -35,7 +35,6 @@
     <a href="#drain">Drain Me</a>
     <a href="#console">Owner console</a>
     <a href="https://github.com/KhomDev/TriagePay" rel="noopener" target="_blank">GitHub</a>
-    <a class="text-btn" href="/app">Create a wallet</a>
   </nav>
 </header>
 <main id="main">
@@ -70,15 +69,8 @@
             <p class="proof-links"><a href="https://testnet.nearblocks.io/txns/8nvs4X4jWrzEzsbUj2ziS5qEdTTi6wvRwfUTBxftdcJi" rel="noopener" target="_blank">Testnet hold</a> <a href="https://testnet.nearblocks.io/txns/CwEo7ec8uk25XQbKHNmS3naUhqM9FPbRJzEAjVf223Hp" rel="noopener" target="_blank">Then approve</a></p>
           </li>
           <li class="judge-step">
-            <p class="judge-title">Mainnet: the agent buys a real Falsara check in USDC</p>
-            <p class="judge-copy"><a href="https://api.falsara.online/" rel="noopener" target="_blank">Falsara</a> checks a security finding before it is submitted. The agent asks it, gets a 402, pays 0.25 USDC through its policy wallet, and gets the verdict. The wallet's daily cap limits what this button can spend.</p>
-            <div class="falsara" id="falsara">
-              <p id="falsara-status" class="falsara-status">Reading Falsara and the wallet</p>
-              <div class="cta-row">
-                <button id="btn-falsara" type="button" disabled>Ask Falsara on mainnet</button>
-              </div>
-              <div id="falsara-result" aria-live="polite"></div>
-            </div>
+            <p class="judge-title">On mainnet, the agent bought a real Falsara check in USDC</p>
+            <p class="judge-copy"><a href="https://api.falsara.online/" rel="noopener" target="_blank">Falsara</a> checks a security finding before it is submitted. The agent asked it, got a 402, paid 0.25 USDC through its policy wallet, and got the verdict. The mainnet run is finished and its wallets are closed. These transactions are the record.</p>
             <p class="proof-links"><a href="https://nearblocks.io/txns/EYnoWhUdJsxMLQN5aj1GBuwMeRGuGMPMjMBfhNARwioP" rel="noopener" target="_blank">Created</a> <a href="https://nearblocks.io/txns/9YCqzVgVNvaED7twQgtJvhUeCHMrnDiDAwKdbRHxnQWp" rel="noopener" target="_blank">Paid</a> <a href="https://nearblocks.io/txns/FfmGZyE4j8LK3uPzQCAcXbLwuzTgPNy76LasjoHVamHH" rel="noopener" target="_blank">Refused</a> <a href="https://nearblocks.io/txns/CwLaJmaX8K2jYaTBvM1kyYfMumiUwFTfx49Pra5uPEgG" rel="noopener" target="_blank">First x402 USDC payment</a> <a href="https://github.com/KhomDev/TriagePay/blob/main/docs/demo/falsara-near/README.md" rel="noopener" target="_blank">Falsara evidence</a></p>
           </li>
         </ol>

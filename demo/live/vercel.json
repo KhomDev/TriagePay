@@ -13,10 +13,6 @@
       "destination": "/api/live?route=home"
     },
     {
-      "source": "/api/falsara",
-      "destination": "/api/live?route=falsara"
-    },
-    {
       "source": "/api/board",
       "destination": "/api/live?route=board"
     },

@@ -338,32 +338,6 @@ button.is-busy::after {
 .proof-links { margin: var(--space-2) 0 0; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.88rem; }
 .proof-links a { margin: 0; }
 
-.falsara {
-  margin: var(--space-3) 0 0;
-  padding: 16px 18px;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--r-md);
-  background: var(--slate);
-  max-width: 36rem;
-}
-.falsara-status { margin: 0; color: var(--fog); font-size: 0.92rem; }
-.falsara-live { color: var(--settled); font-weight: 600; }
-.falsara-live::before {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 8px;
-  border-radius: 50%;
-  background: currentColor;
-  vertical-align: 0.08em;
-}
-.falsara .cta-row { margin: 12px 0 4px; }
-.falsara .verdict-word { font-size: clamp(1.5rem, 2.6vw, 1.9rem); margin: 12px 0 6px; }
-.falsara-steps { margin: 8px 0; padding-left: 1.2rem; display: grid; gap: 4px; font-size: 0.92rem; color: var(--fog); }
-.falsara-step-name { color: var(--paper); font-weight: 600; }
-.falsara-hit { margin: 8px 0; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--refused) 35%, transparent); color: var(--paper); font-size: 0.92rem; background: color-mix(in srgb, var(--refused) 6%, transparent); border-radius: var(--r-sm); }
-.falsara-hit-cat { display: block; color: var(--refused); font-size: 0.8rem; font-weight: 600; margin-bottom: 2px; }
 .usdc-card {
   display: block;
   margin: var(--space-2) 0 0;

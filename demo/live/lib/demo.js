@@ -17,7 +17,7 @@ import { matchPending, receiptFromRun } from "./receipt.js";
 import { classifyAmount, classifyPayee } from "./risk.js";
 import { ownerAuthorized } from "./guard.js";
 import { persistedAttempts, readBoards, signedAttemptCount } from "./board-store.js";
-import { mainnetPublic, scoreboard } from "./mainnet.js";
+import { mainnetStatus, scoreboard } from "./mainnet.js";
 import { publishAttempts } from "./scoreboard.js";
 import { mergeRecent } from "./recent.js";
 import { storeFromEnv } from "./store.js";
@@ -333,7 +333,7 @@ export async function getDashboard() {
         })),
       }
       : review,
-    mainnet: await mainnetPublic(),
+    mainnet: mainnetStatus(),
     scoreboard: board,
     attemptsToday: board ? board.attemptsToday : null,
     attemptsRemaining: board ? board.attemptsRemaining : null,

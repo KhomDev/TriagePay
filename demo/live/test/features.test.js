@@ -20,7 +20,7 @@ import { decimalToAtomic, parsePolicyText, validatePolicy, diffPolicy, applyAllo
 import { replayRecord, saveReplay, loadReplay, resetReplayForTests } from "../lib/replay.js";
 import { recordHoneypot, listHoneypot, honeypotAccount, resetHoneypotForTests } from "../lib/honeypot.js";
 import { buildPassport } from "../lib/passport.js";
-import { MAINNET_PAID_AMOUNT, countDemoMemos, mainnetReport, mainnetStatus, reserveMainnetRun, resetMainnetLimits, tallyPays } from "../lib/mainnet.js";
+import { MAINNET_PAID_AMOUNT, mainnetStatus } from "../lib/mainnet.js";
 import { deterministicAgent, drainStory } from "../lib/live-run.js";
 import { formatAmountShort } from "../lib/format.js";
 import { decodeCallArgs, readPayTransaction, replayFromChain, fillRow, isTrapRefusal } from "../lib/txread.js";
@@ -519,59 +519,25 @@ test("a real testnet refusal rebuilds the replay from the pay args", () => {
   assert.equal(isTrapRefusal({ ...pay, payee: "payee.testnet", outcome: "success", errorCode: null, held: false }, "tpd-e947e7-injected.testnet"), false);
 });
 
-test("mainnet stays unsigned until its key is set, and the paid amount is 1000 yocto", () => {
-  const status = mainnetStatus({});
-  assert.equal(status.signing, false);
-  assert.equal(status.paidAmount, MAINNET_PAID_AMOUNT);
-  assert.equal(MAINNET_PAID_AMOUNT, "1000");
-  assert.equal(JSON.stringify(status).includes("ed25519:"), false);
-  assert.ok(status.proofs.some((item) => item.href.includes("nearblocks.io/txns/")));
-});
-
-test("the mainnet report says what the chain answered for both payments", () => {
-  const refusedWith = (errorCode) => ({ txHash: "refused", outcome: "failure", errorCode });
-  const settled = { txHash: "settled", outcome: "success", errorCode: null };
-
-  const working = mainnetReport(refusedWith("ERR_PAYEE_NOT_ALLOWED"), settled);
-  assert.match(working.summary, /refused the injected payee\. It then sent 1000 yocto wNEAR/);
-  assert.equal(working.receipt.ruleText, "The payee is not on the allowlist.");
-
-  const agentWithoutTokenLimits = refusedWith("ERR_TOKEN_LIMITS_UNSET");
-  const broken = mainnetReport(agentWithoutTokenLimits, agentWithoutTokenLimits);
-  assert.doesNotMatch(broken.summary, /sent/);
-  assert.match(broken.summary, /gateway was refused\. The owner has set no limits for that token/);
-  assert.match(broken.receipt.ruleText, /no limits for that token/);
-
-  const rejectedByRpc = { txHash: null, outcome: "rejected", errorCode: null, rejected: true };
-  const unsent = mainnetReport(rejectedByRpc, rejectedByRpc);
-  assert.doesNotMatch(unsent.summary, /refused|sent 1000/);
-  assert.equal(unsent.receipt, null);
-  assert.equal(mainnetReport(settled, settled).receipt.headline, "SETTLED");
-});
-
-test("one address can run mainnet once per 10 minutes, and 60 indexed pays stop the day", async () => {
-  resetMainnetLimits();
-  const request = { headers: { get: () => "203.0.113.5" } };
-  const first = await reserveMainnetRun({ request, nowMs: 1_000_000, demoRunCount: 0, store: null });
-  const second = await reserveMainnetRun({ request, nowMs: 1_001_000, demoRunCount: 0, store: null });
-  const later = await reserveMainnetRun({ request, nowMs: 1_000_000 + 11 * 60 * 1000, demoRunCount: 0, store: null });
-  const capped = await reserveMainnetRun({ request: { headers: { get: () => "203.0.113.9" } }, demoRunCount: 30, store: null });
-  assert.equal(first.allowed, true);
-  assert.equal(second.allowed, false);
-  assert.equal(later.allowed, true);
-  assert.equal(capped.allowed, false);
-  resetMainnetLimits();
-});
-
-test("only the demo mainnet memos count toward the daily cap", () => {
-  const counted = countDemoMemos([
-    { memo: "campaign" },
-    { memo: "demo:mainnet-injected" },
-    { memo: "demo:mainnet-paid" },
-    { memo: "demo:mainnet-injected" },
-  ]);
-  assert.equal(counted.runs, 2);
-  assert.equal(countDemoMemos([{ memo: "other" }]).runs, 0);
+test("mainnet never signs again, even with an agent key set", async () => {
+  const env = "TRIAGEPAY_MAINNET_AGENT_SECRET_KEY";
+  const before = process.env[env];
+  process.env[env] = "ed25519:" + "1".repeat(60);
+  try {
+    const status = mainnetStatus();
+    assert.equal(status.signing, false);
+    assert.equal(status.paidAmount, MAINNET_PAID_AMOUNT);
+    const response = await agentPost(new Request("http://localhost/api/agent", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost", host: "localhost" },
+      body: JSON.stringify({ network: "mainnet" }),
+    }));
+    assert.equal(response.status, 410);
+    assert.match(JSON.stringify(await response.json()), /mainnet_finished/);
+  } finally {
+    if (before === undefined) delete process.env[env];
+    else process.env[env] = before;
+  }
 });
 
 test("a dust yocto total renders as a short wNEAR amount", () => {
@@ -601,18 +567,6 @@ test("drain names the amount the attacker asked for and the cap", () => {
   assert.match(story, /asked for 5 wNEAR/);
   assert.match(story, /cap allows 0\.001 wNEAR/);
   assert.match(story, /signed 0\.0001 wNEAR/);
-});
-
-test("pay tallies keep paid calls, refusals, and distinct signers", () => {
-  const tally = tallyPays([
-    { txHash: "a", methods: ["pay"], success: true, signer: "agent.testnet" },
-    { txHash: "b", methods: ["pay"], success: false, signer: "agent.testnet" },
-    { txHash: "c", methods: ["pay"], success: false, signer: "other.testnet" },
-    { txHash: "d", methods: ["set_agent"], success: true, signer: "owner.testnet" },
-  ]);
-  assert.equal(tally.paid, 1);
-  assert.equal(tally.refused, 2);
-  assert.equal(tally.signers.length, 2);
 });
 
 test("the memory store keeps a short list", async () => {

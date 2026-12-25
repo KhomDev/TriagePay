@@ -21,9 +21,3 @@ test("health keeps the sandbox network and names the mainnet contracts", async (
   });
   assert.deepEqual(health.mainnet, MAINNET_CONTRACTS);
 });
-
-test("the mainnet page badge points at the factory on NearBlocks", () => {
-  const html = readFileSync(join(ROOT, "public", "app", "index.html"), "utf8");
-  assert.match(html, /Live on NEAR Mainnet/);
-  assert.match(html, /href="https:\/\/nearblocks\.io\/address\/triagepay\.hlpok1lad\.tg"/);
-});

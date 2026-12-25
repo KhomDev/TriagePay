@@ -182,33 +182,4 @@ export async function buyFalsaraCheck({ sample = "admin-drain", env = process.en
   };
 }
 
-export async function falsaraStatus(env = process.env, fetchImpl = fetch) {
-  const url = falsaraUrl(env);
-  let health = null;
-  try {
-    const response = await fetchImpl(`${url}/health`, { signal: AbortSignal.timeout(6000) });
-    health = await response.json();
-  } catch {
-    health = null;
-  }
-  let budget = null;
-  try {
-    const agent = await viewCall(MAINNET.rpcUrl, MAINNET.accounts.wallet, "get_agent", { agent_id: MAINNET.accounts.agent });
-    budget = agent && Array.isArray(agent.budgets) ? agent.budgets.find((row) => row.token === USDC_MAINNET) || null : null;
-  } catch {
-    budget = null;
-  }
-  return {
-    url,
-    live: Boolean(health && health.ok),
-    signing: Boolean(mainnetAgentKey(env)),
-    budget: budget ? {
-      perCall: usdc(budget.per_call_max),
-      daily: usdc(budget.daily_max),
-      remaining: usdc(budget.remaining),
-      checksLeft: Number(BigInt(budget.remaining) / (BigInt(budget.per_call_max) || 1n)),
-    } : null,
-  };
-}
-
 export { rpc };
