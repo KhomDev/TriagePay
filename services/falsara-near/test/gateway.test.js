@@ -320,3 +320,17 @@ test("preflight accepts only the routes this gateway sells, not names every obje
     assert.deepEqual(reached, [], name);
   }
 });
+
+test("a verified payment does not depend on the first RPC endpoint being reachable", async () => {
+  resetLimits();
+  const first = await handle(post(finding), { config, fetchImpl: fakeFetch(), nowMs: NOW });
+  const required = decodeHeader(first.headers.get("payment-required"));
+  const memo = required.accepts[0].extra.memo;
+  const healthy = fakeFetch({ chain: paidChain(memo) });
+  const fetchImpl = async (url, init) => {
+    if (String(url) === config.endpoints[0]) throw new TypeError("fetch failed");
+    return healthy(url, init);
+  };
+  const paid = await handle(post(finding, { "payment-signature": signatureFor(required, memo) }), { config, fetchImpl, nowMs: NOW });
+  assert.equal(paid.status, 200);
+});
