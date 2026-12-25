@@ -279,8 +279,12 @@ For third-party x402 servers that want NEAR verification delegated:
   runs the same verifier read-only and returns
   `{"isValid": bool, "invalidReason"?, "payer"?}`.
 - `POST /x402/settle` with the same body verifies, then consumes the
-  consumption key exactly once and returns a `SettlementResponse`.
+  consumption key once per running process and returns a `SettlementResponse`.
   `paymentRequirements.extra.memo` must be the binding the payer used.
+  The consumed keys are in memory: after a restart, or on a second
+  instance, the same proof settles again. The endpoint also does not check
+  `extra.expiresAt`. Until that is stored durably, a third-party server must
+  record the transactions it has accepted and enforce its own expiry.
   Requirements whose memo is an intent issued by this server's own
   `/v2/scan` are refused, so a third party cannot consume a payer's proof
   first.
