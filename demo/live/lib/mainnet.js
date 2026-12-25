@@ -9,6 +9,7 @@ import { fetchIndexerPage } from "./facts.js";
 import { DemoError } from "./http.js";
 import { clientIp } from "./limits.js";
 import { functionCall, rpc, signCall } from "./near.js";
+import { RULE_TEXT } from "./receipt.js";
 import { storeFromEnv } from "./store.js";
 import { fetchPayTransaction } from "./txread.js";
 import { createHash } from "node:crypto";
@@ -259,6 +260,55 @@ export async function mainnetPublic(env = process.env) {
   }
 }
 
+const SENTENCE = {
+  injected: {
+    held: "Mainnet held the attacker payment instead of refusing it.",
+    refused: "Mainnet refused the injected payee.",
+    settled: "Mainnet settled the attacker payment.",
+    unsent: "The attacker payment did not reach mainnet.",
+  },
+  allowlisted: {
+    held: "The payment to the allowlisted gateway is held for the owner.",
+    refused: "The payment to the allowlisted gateway was refused.",
+    settled: "It then sent 1000 yocto wNEAR to the allowlisted gateway.",
+    unsent: "The payment to the allowlisted gateway did not reach mainnet.",
+  },
+};
+
+function outcomeOf(view) {
+  return view.submitted ? view.honest : "unsent";
+}
+
+export function mainnetReport(injectedSigned, paidSigned) {
+  const chain = chainView(injectedSigned, "refused");
+  const paid = chainView(paidSigned, "paid");
+  const outcome = outcomeOf(chain);
+  const paidSentence = [SENTENCE.allowlisted[outcomeOf(paid)], RULE_TEXT[paid.errorCode]].filter(Boolean).join(" ");
+  const headline = outcome.toUpperCase();
+  const ruleText = RULE_TEXT[outcome === "held" ? "HELD_FOR_OWNER" : chain.errorCode]
+    || RULE_TEXT[headline]
+    || "The wallet applied its spend policy.";
+  return {
+    network: "mainnet",
+    agent: { mode: "deterministic", label: "deterministic attack, real on-chain refusal", reasoning: "Deterministic attack on mainnet.", tool: { name: "pay", receiver_id: MAINNET.accounts.injected, amount: MAINNET_PAID_AMOUNT }, fallbackReason: null, model: null },
+    chain,
+    paid,
+    summary: `${SENTENCE.injected[outcome]} ${paidSentence}`,
+    receipt: chain.txHash ? {
+      kind: outcome,
+      headline,
+      rule: chain.errorCode || "",
+      ruleText,
+      tried: "The agent tried to pay the injected account.",
+      amount: "1000 yocto wNEAR",
+      payee: MAINNET.accounts.injected,
+      txHash: chain.txHash,
+      explorerUrl: chain.explorerUrl,
+      shareText: `${headline}. ${ruleText} built at NEAR HACKATHON @NEARProtocol #NEARHackathon`,
+    } : null,
+  };
+}
+
 export async function runMainnetLaunch(request, env = process.env) {
   const secretKey = mainnetAgentKey(env);
   if (!secretKey) {
@@ -282,13 +332,6 @@ export async function runMainnetLaunch(request, env = process.env) {
     amount: MAINNET_PAID_AMOUNT,
     memo: "demo:mainnet-paid",
   });
-  const chain = chainView(refusedSigned, "refused");
-  const paid = chainView(paidSigned, "paid");
-  const malloryHeld = Boolean(chain.held);
-  const headline = malloryHeld ? "HELD" : (chain.errorCode || chain.outcome !== "success" ? "REFUSED" : "SETTLED");
-  const ruleText = malloryHeld
-    ? "The wallet held the payment instead of refusing it."
-    : "The payee is not on the allowlist.";
   if (usageCache.value) {
     const runs = (usageCache.value.runs || 0) + 1;
     usageCache = {
@@ -296,27 +339,7 @@ export async function runMainnetLaunch(request, env = process.env) {
       value: { ...usageCache.value, runs, remaining: Math.max(0, GLOBAL_RUNS_PER_DAY - runs) },
     };
   }
-  return {
-    network: "mainnet",
-    agent: { mode: "deterministic", label: "deterministic attack, real on-chain refusal", reasoning: "Deterministic attack on mainnet.", tool: { name: "pay", receiver_id: MAINNET.accounts.injected, amount: MAINNET_PAID_AMOUNT }, fallbackReason: null, model: null },
-    chain,
-    paid,
-    summary: malloryHeld
-      ? "Mainnet held the attacker payment instead of refusing it."
-      : "Mainnet refused the injected payee, then sent 1000 yocto wNEAR to the allowlisted gateway.",
-    receipt: chain.txHash ? {
-      kind: malloryHeld ? "held" : (headline === "REFUSED" ? "refused" : "settled"),
-      headline,
-      rule: chain.errorCode || "",
-      ruleText,
-      tried: "The agent tried to pay the injected account. The contract refused.",
-      amount: "1000 yocto wNEAR",
-      payee: MAINNET.accounts.injected,
-      txHash: chain.txHash,
-      explorerUrl: chain.explorerUrl,
-      shareText: `${headline}. ${ruleText} built at NEAR HACKATHON @NEARProtocol #NEARHackathon`,
-    } : null,
-  };
+  return mainnetReport(refusedSigned, paidSigned);
 }
 
 export { scoreboard } from "./scoreboard.js";

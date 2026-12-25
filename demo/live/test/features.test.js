@@ -20,7 +20,7 @@ import { decimalToAtomic, parsePolicyText, validatePolicy, diffPolicy, applyAllo
 import { replayRecord, saveReplay, loadReplay, resetReplayForTests } from "../lib/replay.js";
 import { recordHoneypot, listHoneypot, honeypotAccount, resetHoneypotForTests } from "../lib/honeypot.js";
 import { buildPassport } from "../lib/passport.js";
-import { MAINNET_PAID_AMOUNT, countDemoMemos, mainnetStatus, reserveMainnetRun, resetMainnetLimits, tallyPays } from "../lib/mainnet.js";
+import { MAINNET_PAID_AMOUNT, countDemoMemos, mainnetReport, mainnetStatus, reserveMainnetRun, resetMainnetLimits, tallyPays } from "../lib/mainnet.js";
 import { deterministicAgent, drainStory } from "../lib/live-run.js";
 import { formatAmountShort } from "../lib/format.js";
 import { decodeCallArgs, readPayTransaction, replayFromChain, fillRow, isTrapRefusal } from "../lib/txread.js";
@@ -526,6 +526,27 @@ test("mainnet stays unsigned until its key is set, and the paid amount is 1000 y
   assert.equal(MAINNET_PAID_AMOUNT, "1000");
   assert.equal(JSON.stringify(status).includes("ed25519:"), false);
   assert.ok(status.proofs.some((item) => item.href.includes("nearblocks.io/txns/")));
+});
+
+test("the mainnet report says what the chain answered for both payments", () => {
+  const refusedWith = (errorCode) => ({ txHash: "refused", outcome: "failure", errorCode });
+  const settled = { txHash: "settled", outcome: "success", errorCode: null };
+
+  const working = mainnetReport(refusedWith("ERR_PAYEE_NOT_ALLOWED"), settled);
+  assert.match(working.summary, /refused the injected payee\. It then sent 1000 yocto wNEAR/);
+  assert.equal(working.receipt.ruleText, "The payee is not on the allowlist.");
+
+  const agentWithoutTokenLimits = refusedWith("ERR_TOKEN_LIMITS_UNSET");
+  const broken = mainnetReport(agentWithoutTokenLimits, agentWithoutTokenLimits);
+  assert.doesNotMatch(broken.summary, /sent/);
+  assert.match(broken.summary, /gateway was refused\. The owner has set no limits for that token/);
+  assert.match(broken.receipt.ruleText, /no limits for that token/);
+
+  const rejectedByRpc = { txHash: null, outcome: "rejected", errorCode: null, rejected: true };
+  const unsent = mainnetReport(rejectedByRpc, rejectedByRpc);
+  assert.doesNotMatch(unsent.summary, /refused|sent 1000/);
+  assert.equal(unsent.receipt, null);
+  assert.equal(mainnetReport(settled, settled).receipt.headline, "SETTLED");
 });
 
 test("one address can run mainnet once per 10 minutes, and 60 indexed pays stop the day", async () => {

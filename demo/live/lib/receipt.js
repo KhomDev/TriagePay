@@ -7,6 +7,7 @@ export const RULE_TEXT = {
   ERR_PAUSED: "The wallet is paused.",
   ERR_AGENT_INACTIVE: "The agent is revoked.",
   ERR_TOKEN_NOT_ALLOWED: "That token is not allowed.",
+  ERR_TOKEN_LIMITS_UNSET: "The owner has set no limits for that token, so the agent cannot spend it.",
   ERR_PAYEE_NOT_ALLOWED: "The payee is not on the allowlist.",
   ERR_ZERO_AMOUNT: "The amount is zero.",
   ERR_PER_CALL_LIMIT: "The amount is above the per-call cap.",
