@@ -48,12 +48,16 @@ export function createPolicyPayer({ wallet, token, signerId, sign }) {
     if (token && token !== requirement.asset) {
       throw new Error(`this payer holds ${token}, but the requirement is priced in ${requirement.asset}`);
     }
+    const memo = requirement.extra && requirement.extra.memo;
+    if (clipMemo(memo) !== (memo ?? null)) {
+      throw new Error(`the requirement memo is longer than ${MEMO_BYTES} bytes, so the server could not match the payment`);
+    }
     const call = policyPayCall({
       wallet,
       token: requirement.asset,
       receiverId: requirement.payTo,
       amount: requirement.amount,
-      memo: requirement.extra && requirement.extra.memo,
+      memo,
     });
     const txHash = await sign(call);
     if (!txHash) throw new Error("sign did not return a transaction hash");

@@ -173,3 +173,12 @@ test("a payer pinned to one token never pays a requirement priced in another", a
   await payer(requirementFor({ asset: "wrap.testnet" }));
   assert.equal(signed[0].args.token, "wrap.testnet");
 });
+
+test("a requirement memo the wallet cannot carry whole is refused before paying", async () => {
+  const { payer, signed } = countingPayer();
+  const extra = requirementFor().extra;
+  await assert.rejects(payer(requirementFor({ extra: { ...extra, memo: "m".repeat(257) } })), /memo is longer than 256 bytes/);
+  assert.equal(signed.length, 0);
+  await payer(requirementFor({ extra: { ...extra, memo: "m".repeat(256) } }));
+  assert.equal(signed[0].args.memo.length, 256);
+});
