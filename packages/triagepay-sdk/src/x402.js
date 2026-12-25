@@ -44,7 +44,7 @@ export function buildPaymentPayload(requirement, proof) {
 const MAX_PENDING_RETRIES = 40;
 const DEFAULT_PENDING_DELAY_MS = 2000;
 
-const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const defaultSleep = (ms) => new Promise((resolve) => globalThis.setTimeout(resolve, ms));
 
 function settlementPending(response) {
   const raw = response.status === 402 && response.headers.get("payment-response");

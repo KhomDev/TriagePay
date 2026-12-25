@@ -190,12 +190,12 @@ function serverAnswering(replies) {
     const proof = init.headers["payment-signature"];
     if (!proof) {
       const required = encodeHeader({ x402Version: 2, accepts: [requirementFor()] });
-      return { status: 402, headers: new Headers({ "payment-required": required }) };
+      return { status: 402, headers: new globalThis.Headers({ "payment-required": required }) };
     }
     proofs.push(proof);
     const reply = replies[Math.min(paidRequests, replies.length - 1)];
     paidRequests += 1;
-    return { status: reply.status, headers: new Headers(reply.headers || {}) };
+    return { status: reply.status, headers: new globalThis.Headers(reply.headers || {}) };
   };
   return { fetchImpl, proofs };
 }
