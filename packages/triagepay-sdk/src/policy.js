@@ -45,9 +45,12 @@ export function createPolicyPayer({ wallet, token, signerId, sign }) {
   if (!signerId) throw new Error("signerId is required");
   if (typeof sign !== "function") throw new Error("sign(call) must return a transaction hash");
   return async function pay(requirement) {
+    if (token && token !== requirement.asset) {
+      throw new Error(`this payer holds ${token}, but the requirement is priced in ${requirement.asset}`);
+    }
     const call = policyPayCall({
       wallet,
-      token: token || requirement.asset,
+      token: requirement.asset,
       receiverId: requirement.payTo,
       amount: requirement.amount,
       memo: requirement.extra && requirement.extra.memo,

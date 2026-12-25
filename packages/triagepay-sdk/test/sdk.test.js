@@ -142,3 +142,34 @@ test("the NEAR AI tool refuses a JSON number instead of paying a rounded amount"
   await assert.rejects(tool.execute(JSON.parse('{"receiver_id":"p","amount":100000000000000000001}')), /digit string/);
   assert.equal(signed, 0);
 });
+
+function requirementFor(overrides = {}) {
+  return {
+    scheme: "exact",
+    network: "near:testnet",
+    amount: "250000",
+    asset: "usdc.testnet",
+    payTo: "gateway.testnet",
+    extra: { assetTransferMethod: "near-tx-proof", paymentFlow: "upfront", memo: "memo-9" },
+    ...overrides,
+  };
+}
+
+function countingPayer(options = {}) {
+  const signed = [];
+  const payer = createPolicyPayer({
+    wallet: "wallet.testnet",
+    signerId: "agent.testnet",
+    sign: async (call) => { signed.push(call); return "h"; },
+    ...options,
+  });
+  return { payer, signed };
+}
+
+test("a payer pinned to one token never pays a requirement priced in another", async () => {
+  const { payer, signed } = countingPayer({ token: "wrap.testnet" });
+  await assert.rejects(payer(requirementFor()), /priced in usdc\.testnet/);
+  assert.equal(signed.length, 0);
+  await payer(requirementFor({ asset: "wrap.testnet" }));
+  assert.equal(signed[0].args.token, "wrap.testnet");
+});
