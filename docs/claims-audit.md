@@ -28,7 +28,7 @@ after those two suites were re-run. The other rows are still the
 | policy-core | 29 (26 unit, 3 property). The new unit test was re-run on 2026-11-12; the other 28 are from the audit date |
 | Rust workspace total | 226 passed, 3 ignored, counting that one new test on top of the 2026-11-12 workspace run |
 | contracts: policy-wallet / wallet-factory / test-token | 129 / 31 / 3 passed, re-run 2026-11-14 on the Windows build host after the Trail of Bits fixes (9 new wallet regression tests, 1 new factory test). The sandbox suites run on Linux CI only |
-| contracts: sandbox | 23 tests. 18 passed on Linux CI on 2026-11-12 (https://github.com/KhomDev/TriagePay/actions/runs/43181541598); five more were added 2026-11-13 (hold/approve, hold/reject, revoke/restore, pay-only review methods, x402 receipt verifier). Not runnable on Windows |
+| contracts: sandbox | 26 tests (24 in `sandbox.rs`, 2 in `factory.rs`). 18 passed on Linux CI on 2026-11-12 (https://github.com/KhomDev/TriagePay/actions/runs/43181541598); eight more were added since, among them hold/approve, hold/reject, revoke/restore, pay-only review methods and the x402 receipt verifier. Not runnable on Windows |
 | scanner | 319 |
 | knowledge-compiler | 71, plus 1 skipped (local private-denylist scan) |
 | triage-model | 73 (6 replay the committed cassettes) |
@@ -59,7 +59,7 @@ hits against the operator's off-repo list).
 | One mainnet deposit verified on 2026-10-21 | `docs/integrations/near.md`; the capture is a fixture of the current verifier | LIMITED (verified live by the earlier argument-based verifier; the current verifier checks the same transaction from its recorded receipts) |
 | Stage B runs against NEAR AI Cloud | 2026-11-12 spike, 50 calls, USD 0.096 (`docs/engine/model-selection.md`); paid route in `triage.v2` mode, live and from cassettes | GREEN |
 | Stage B without a key, from recorded replies | `triage-model/tests/test_committed_cassettes.py` (6 tests) | GREEN |
-| The sandbox tests pass on Linux | GitHub Actions run https://github.com/KhomDev/TriagePay/actions/runs/43181541598: 18 passed on 2026-11-12. The suite is now 23 tests | GREEN for the 2026-11-12 run; the five new tests run in the contracts workflow |
+| The sandbox tests pass on Linux | GitHub Actions run https://github.com/KhomDev/TriagePay/actions/runs/43181541598: 18 passed on 2026-11-12. The suite is now 26 tests | GREEN for the 2026-11-12 run; the newer tests run in the contracts workflow |
 | No code predates the hackathon window | `git log --reverse`: first commit 2026-10-20; rules Q-001 count code from 2026-10-19 | GREEN |
 | Hosted demo unit tests | `cd demo/live && npm test` | GREEN |
 | Hosted demo model, policy apply, honeypot list | Code and unit tests in `demo/live`. A model call needs `NEARAI_API_KEY`. Apply needs `TRIAGEPAY_POLICY_APPLY=1`. The honeypot list is rebuilt from refused `pay` calls, not a contract registry | LIMITED |
@@ -81,7 +81,7 @@ hits against the operator's off-repo list).
 
 | Claim | Evidence | Status |
 |---|---|---|
-| Interface, events, error codes | 94 unit tests passed and 1 ignored, re-run 2026-11-13, including the review queue. The ignored test records the open availability issue from [PR #7](https://github.com/KhomDev/TriagePay/pull/7) and does not change the contract | GREEN |
+| Interface, events, error codes | 139 unit tests passed on 2026-12-25, including the review queue. The availability issue from [PR #7](https://github.com/KhomDev/TriagePay/pull/7) is covered by `unapproved_holds_should_not_block_an_allowlisted_payment`, which runs and passes | GREEN |
 | Up to 8 tokens per wallet, each with its own budget; changing the allowlist never resets or re-labels a token's daily total (source at HEAD; not the deployed builds) | `new_rejects_too_many_tokens`, `limits_sized_for_one_token_cannot_move_another`, `adding_a_token_does_not_reset_the_daily_cap`, `dropping_to_one_token_does_not_reset_the_daily_cap`, `switching_the_single_token_does_not_carry_limits_across_units`, `a_removed_tokens_spend_survives_the_day_it_was_spent` | GREEN |
 | `set_token_limits` never re-activates a revoked agent; multi-token `set_agent` refuses more than 32 payees; a settled payment frees custody headroom (source at HEAD) | `set_token_limits_does_not_reactivate_a_revoked_agent`, `multi_token_set_agent_refuses_too_many_payees`, `a_settled_payment_frees_deposit_headroom`; sandbox `factory.rs` revoke step (Linux CI) | GREEN |
 | The factory deploys only the wallet bytes it publishes | `embedded_code_is_the_optimized_wallet`, `the_digest_check_refuses_other_bytes`; `create_wallet` checks length and SHA-256 before deploying (source at HEAD; the deployed factory predates the check) | GREEN |

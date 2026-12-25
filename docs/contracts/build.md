@@ -188,11 +188,12 @@ notes, never guessed.
 
 | Suite | Count | Runs on Windows |
 |---|---|---|
-| policy-core unit tests | 25 | yes |
-| policy-core property tests (proptest, 256 cases each) | 3 | yes |
-| policy-wallet unit tests (near-sdk mocked runtime) | 65 | yes |
+| policy-core unit tests | 30 | yes |
+| policy-core property tests (proptest, 256 cases each) | 4 | yes |
+| policy-wallet unit tests (near-sdk mocked runtime) | 139 | yes |
+| wallet-factory unit tests | 32 | yes |
 | test-token unit tests | 3 | yes |
-| sandbox integration tests (near-workspaces) | 18 | no: compiled and reported as ignored on Windows; 18 passed on Linux CI (2026-11-12) |
+| sandbox integration tests (near-workspaces) | 26 | no: compiled and reported as ignored on Windows; the first 18 passed on Linux CI (2026-11-12) |
 
 Test-token wasm (spike build, same command without remapping, from
 `contracts/test-token/`): 148,419 bytes, SHA-256

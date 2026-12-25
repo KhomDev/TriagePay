@@ -113,7 +113,7 @@ These are the facts I can point to. I have not benchmarked other tools.
 - **The server checks the payment from the token contract's own events.** An x402 payment counts only when the token contract's own NEP-141 `ft_transfer` event, in a finalized receipt, pays the gateway with the server-issued memo. Logs from any other contract are ignored. This ran on testnet and, on 2026-11-14, on mainnet in native USDC through a factory-created wallet ([CwLaJmaX](https://nearblocks.io/txns/CwLaJmaX8K2jYaTBvM1kyYfMumiUwFTfx49Pra5uPEgG), [evidence](docs/demo/mainnet-x402/2026-11-14/README.md)) ([how](#how-the-server-knows-it-was-paid)).
 - **An owner review queue on chain.** A new payee or an amount above a threshold is held in the contract until the owner approves or rejects it. Run on testnet: [held](https://testnet.nearblocks.io/txns/8nvs4X4jWrzEzsbUj2ziS5qEdTTi6wvRwfUTBxftdcJi), [approved](https://testnet.nearblocks.io/txns/CwEo7ec8uk25XQbKHNmS3naUhqM9FPbRJzEAjVf223Hp), [rejected](https://testnet.nearblocks.io/txns/CcUmBvhQPBvtPJ9pg4NF225U4XfaJEmwjLEZV9gCAaWR).
 - **Live on mainnet** with real (tiny) wNEAR amounts: the review-queue wallet, 166 graded on-chain assertions, three rounds of NEAR AI models as the agent, and the paid, refused, and revoked proofs ([below](#live-on-mainnet)).
-- **A reusable SDK.** `packages/triagepay-sdk` is a one-line policy-wallet payer, an x402 helper and a NEAR AI tool (13 tests). The two-minute setup, the MCP server, and an outside agent are in [examples](examples/README.md).
+- **A reusable SDK.** `packages/triagepay-sdk` is a one-line policy-wallet payer, an x402 helper and a NEAR AI tool (19 tests). The two-minute setup, the MCP server, and an outside agent are in [examples](examples/README.md).
 - **A claims audit.** Every testable claim in the docs is mapped to its evidence, with what is limited or open said plainly: [docs/claims-audit.md](docs/claims-audit.md).
 
 ## Live on mainnet
@@ -241,7 +241,7 @@ Needs Rust (stable) and Python 3.12.
 
 | Do | See |
 |---|---|
-| `cargo test --workspace` | `237 passed`, `3 ignored` (the ignored three read mainnet RPC) |
+| `cargo test --workspace` | `277 passed`, `3 ignored` (the ignored three read mainnet RPC) |
 | Terminal 1: `cargo run -p aps-api --bin aps-api` | `aps-api listening on http://127.0.0.1:8080 (payment provider: mock)` |
 | Terminal 2: `python scripts/x402-demo.py` | Step 1: `HTTP 402` and the decoded payment requirement. Step 2: `HTTP 200`, `verdict: needs_evidence`, the content hash the payment settled against. Step 3: the same proof again returns the identical response. Step 4: the proof reused for another finding is `proof_already_consumed` |
 | `./scripts/demo.sh` (or `demo.ps1`) | The prepaid flow without x402: fund, reserve, scan, settle, reject, refund; final balances conserve |
@@ -284,10 +284,10 @@ node agents/demo/demo.mjs revoke --out-dir ../demo-run --api http://127.0.0.1:80
 | NEAR feature | Use | Proof |
 |---|---|---|
 | Function-call access keys | The key the agent uses to pay: one contract, one method, no deposit. On the hosted agent account it is the only key | Transcript steps `keys_view`, `self_escalation`; [docs/contracts/policy-wallet.md](docs/contracts/policy-wallet.md) testnet steps 11-24; [docs/demo/hosted.md](docs/demo/hosted.md) for the hosted keys |
-| A contract as the spending policy | Per-call limit, per-UTC-day limit, payee allowlist, pause, revoke, and an owner queue for a new payee or an amount above a threshold; owner methods need 1 yoctoNEAR, which no function-call key can attach | `contracts/policy-wallet`: 94 unit tests and 1 ignored design-issue test, 23 sandbox tests, 3 property tests in `crates/policy-core` plus one proptest over the wallet; transcript refusals |
+| A contract as the spending policy | Per-call limit, per-UTC-day limit, payee allowlist, pause, revoke, and an owner queue for a new payee or an amount above a threshold; owner methods need 1 yoctoNEAR, which no function-call key can attach | `contracts/policy-wallet`: 139 unit tests (one of them a proptest over the wallet), 26 sandbox tests, 4 property tests in `crates/policy-core`; transcript refusals |
 | Chain Signatures | One testnet `sign` request on `v1.signer-prod.testnet` for an EIP-1559 USDC transfer on Base Sepolia; the signature recovers to the address derived for (owner account, `base-sepolia-1`). Not broadcast, and the wallet does not call `sign` yet | [docs/contracts/chain-signatures.md](docs/contracts/chain-signatures.md); [sign transaction](https://testnet.nearblocks.io/txns/aeaL3TZAsYyV6kEGVCvm3ppzfc56cvP8pAsCVKrifVM); SDK tests reuse the recorded values |
 | NEP-141 and NEP-297 events | Payment is an `ft_transfer`; the server accepts it only when the token contract's own `ft_transfer` event, in a finalized receipt, pays the gateway with the server-issued memo | `crates/near-adapter/src/verify.rs`; 21 receipt-fixture tests, one a real mainnet capture; transcript |
-| x402 v2 over NEAR | A client-submitted payment proof (`near-tx-proof`) that works from a policy wallet. The upstream NEAR binding needs a full-access key; this one does not. A proposed profile, not upstream | [docs/protocols/x402-near.md](docs/protocols/x402-near.md); 16 x402 flow tests; transcript |
+| x402 v2 over NEAR | A client-submitted payment proof (`near-tx-proof`) that works from a policy wallet. The upstream NEAR binding needs a full-access key; this one does not. A proposed profile, not upstream | [docs/protocols/x402-near.md](docs/protocols/x402-near.md); 22 x402 flow tests; transcript |
 | NEP-413 signed messages | Login-message verification for future caller authentication | `crates/auth`, 25 tests. A library: the API does not use it yet |
 | NEAR AI Cloud | The optional Stage B judge (`APS_SCAN_SKU=triage.v2`) calls a model the catalogue lists as TEE-verifiable; it is advisory and can never raise a verdict. The hosted demo separately checks that an attestation report echoes a fresh nonce. The Intel quote is not verified | Spike on 2026-11-12: 50 live calls, 5 models, USD 0.096 ([docs/engine/model-selection.md](docs/engine/model-selection.md)); recorded replies in `triage-model/cassettes`, replayed by 6 tests. Paid route: no attestation (ADR-0011). Demo check: [docs/engine/attestation.md](docs/engine/attestation.md) |
 
@@ -329,7 +329,7 @@ The record never decides anything: the existing x402, receipt and ledger logic r
 | Run against NEAR AI Cloud | Stage B: a 50-call spike on 2026-11-12 and the paid route in `triage.v2` mode. Every verdict in the 2026-11-11 testnet transcript comes from Stage A alone; the run predates the working key |
 | Built, tested offline only | The x402 facilitator endpoints, the SQLite journal (`crates/store`), NEP-413 and API keys (`crates/auth`), the static UI (`ui/`), the Dockerfile |
 | Not wired | The API keeps its ledger in memory, serves one development caller with no authentication, binds loopback only, and does not serve the UI |
-| Run in CI only | The 23 sandbox tests in `contracts/tests` (near-workspaces, a local NEAR node) run on GitHub Actions, Linux. The sandbox has no Windows build |
+| Run in CI only | The 26 sandbox tests in `contracts/tests` (near-workspaces, a local NEAR node) run on GitHub Actions, Linux. The sandbox has no Windows build |
 | Falsara on mainnet | Live: the NEAR gateway (`services/falsara-near`) and the Falsara core on Vercel. Two paid checks on 2026-11-14 through the factory-created wallet, both `REFUSE` ([AZ9kPAz8](https://nearblocks.io/txns/AZ9kPAz84NGpyqhNjibBHKNtFGthMwH58hHiV4Pgr74U) and [49Jhqhsz](https://nearblocks.io/txns/49JhqhszsNUdiny8EStKEWD1bWsfc3eNYUFSCgw4Qz9R)); funding and caps set by the owner the same day ([record](docs/demo/falsara-near/README.md)) |
 | Hosted judge demo | `demo/live`: Vercel static page plus serverless functions on testnet. Signing keys are environment variables. The cross-instance rate-limit store is not connected yet (`sharedLimits: false`) |
 | Red-team review | An independent review on 2026-11-13 found no Critical and no way to move funds past the wallet's caps. Its 3 High, 7 Medium and 22 Low or Info findings around the contract are fixed or documented; every High and Medium one names a regression test, and the Low ones do where the fix is in code: [record](docs/security/redteam-2026-11-13.md) |
@@ -350,23 +350,23 @@ I am one developer and I wrote this with AI coding agents (Claude Code). The com
 
 ## Tests
 
-Counts are from runs on 2026-11-14 on `main`, except the Rust workspace row (2026-12-07, after the payment decision records: 275 includes the 38 new tests), the contracts row (2026-11-13; the contracts did not change since) and the sandbox, which needs Linux and runs in CI.
+Counts are from one run of every suite on 2026-12-25 on Windows, except the mainnet watch, whose date is in its row, and the sandbox, which needs Linux and runs in CI.
 
 | Suite | Command | Result |
 |---|---|---|
-| Rust workspace | `cargo test --workspace` | 275 passed, 3 ignored |
-| Contracts | `cd contracts && cargo test` | policy-wallet 94 passed, 1 ignored (the open review-queue availability issue, [PR #7](https://github.com/KhomDev/TriagePay/pull/7)); test-token 3 passed; sandbox 23 tests, run in the contracts workflow on Linux |
+| Rust workspace | `cargo test --workspace` | 277 passed, 3 ignored |
+| Contracts | `cd contracts && cargo test` | policy-wallet 139 passed; wallet-factory 32 passed; test-token 3 passed; sandbox 26 tests, run in the contracts workflow on Linux |
 | Scanner | `cd scanner && python -m pytest -q` | 322 passed |
 | Knowledge compiler | `cd knowledge-compiler && python -m pytest -q` | 72 passed, 1 skipped |
 | Model judge (offline, with cassette replay) | `cd triage-model && python -m pytest -q` | 74 passed |
 | OpenAPI and Python client | `python -m pytest tests -q` | 14 passed |
 | UI | `python -m pytest ui/tests -q` | 17 passed |
 | TypeScript client | `cd clients/typescript && npm ci && npm test` | 7 passed |
-| Hosted demo | `cd demo/live && npm test` | 121 passed (`npm run build` rebuilds `app.min.js`; a test fails when it is stale) |
-| Policy-wallet SDK | `cd packages/triagepay-sdk && npm test` | 13 passed |
-| Falsara NEAR gateway | `cd services/falsara-near && npm test` | 12 passed (the verifier runs against real mainnet receipts) |
-| Mainnet watch | `node scripts/mainnet/live-check.mjs` | read-only; the local run on 2026-11-14 passed |
-| Mainnet scripts | `node --test scripts/mainnet/*.test.mjs` | 9 passed |
+| Hosted demo | `cd demo/live && npm test` | 126 passed (`npm run build` rebuilds `app.min.js`; a test fails when it is stale) |
+| Policy-wallet SDK | `cd packages/triagepay-sdk && npm test` | 19 passed |
+| Falsara NEAR gateway | `cd services/falsara-near && npm test` | 22 passed (the verifier runs against real mainnet receipts) |
+| Mainnet watch | `node scripts/mainnet/live-check.mjs` | read-only; the local run on 2026-12-25 passed |
+| Mainnet scripts | `node --test scripts/mainnet/*.test.mjs` | 10 passed |
 
 The claim-by-claim record is [docs/claims-audit.md](docs/claims-audit.md).
 

@@ -164,7 +164,7 @@ Proposed rows for `docs/threat-model.md`. Each row reads threat, then
 mitigation, then the test that exercises it, then the residual risk. Test
 names refer to `crates/policy-core` (unit and property), the
 `policy-wallet` unit suite (`contracts/policy-wallet/src/tests.rs`), the
-sandbox suite (`contracts/tests/sandbox.rs`, Linux CI only; 18 passed on
+sandbox suite (`contracts/tests/sandbox.rs`, Linux CI only; the first 18 passed on
 2026-11-12), and the numbered testnet steps above.
 
 | Threat | Mitigation | Test | Residual risk |
@@ -212,11 +212,11 @@ signs on mainnet). In order:
 
 | Suite | Count | Where it runs |
 |---|---|---|
-| `policy-core` unit | 25 | any host |
-| `policy-core` property (proptest) | 3 | any host |
-| `policy-wallet` unit (near-sdk mocked runtime) | 65 | any host |
+| `policy-core` unit | 30 | any host |
+| `policy-core` property (proptest) | 4 | any host |
+| `policy-wallet` unit (near-sdk mocked runtime) | 139 | any host |
 | `test-token` unit | 3 | any host |
-| Sandbox integration (near-workspaces) | 18 | Linux CI only; 18 passed on 2026-11-12 |
+| Sandbox integration (near-workspaces) | 26 | Linux CI only; the first 18 passed on 2026-11-12 |
 | Testnet end-to-end (`scripts/testnet/wallet-e2e.mjs`) | 28 steps | testnet, 2026-11-06; all passed |
 
 ## Testnet evidence (2026-11-06)
