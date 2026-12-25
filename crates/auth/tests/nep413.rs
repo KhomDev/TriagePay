@@ -1,6 +1,3 @@
-//! NEP-413 verifier tests with ed25519 keys generated in-test from fixed
-//! seeds. No network access: key ownership comes from an in-memory lookup.
-
 use std::cell::Cell;
 use std::time::Duration;
 
@@ -263,7 +260,6 @@ fn sqlite_nonces_survive_a_restart() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A key list served in pages of `per_page`, counting fetches.
 struct PagedKeys {
     keys: Vec<(String, KeyPermission)>,
     per_page: usize,

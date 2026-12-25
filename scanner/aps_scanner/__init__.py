@@ -1,11 +1,3 @@
-"""aps-scanner: deterministic scan engine for paid security-finding triage.
-
-A caller pays one unit per scan of a submitted finding. The engine treats
-every input field as hostile data, runs nine deterministic gates, and returns
-a decision. It never interprets instructions embedded in the finding (they
-are flagged, and the flag is advisory only) and never echoes the envelope.
-"""
-
 from .engine import (
     CONFIDENCE_HIGH,
     CONFIDENCE_LOW,

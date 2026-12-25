@@ -1,17 +1,3 @@
-"""OpenAI-compatible chat-completions client (stdlib urllib only).
-
-Defaults follow docs/research/near-ai-cloud.md (NEAR AI Cloud, accessed
-2026-10-21): the gateway base URL ``https://cloud-api.near.ai/v1``,
-``POST /chat/completions``, ``Authorization: Bearer <key>``, and the
-``x-no-aliasing: true`` header so the pinned canonical model id is not
-rewritten by alias resolution. Requests are non-streaming, temperature 0,
-with a strict ``json_schema`` response format.
-
-The API key is held privately and never appears in an exception message,
-a repr, or a log line. HTTP errors surface as the status code only (the
-response body may echo the request).
-"""
-
 import json
 import time
 import urllib.error
@@ -34,11 +20,11 @@ RESPONSE_FORMATS = ("json_schema", "json_object", "none")
 
 
 class ModelCallError(RuntimeError):
-    """The model API call failed (transport, HTTP status, or response shape)."""
+    pass
 
 
 class ModelTimeout(ModelCallError):
-    """The model API call timed out."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -49,7 +35,6 @@ class Completion:
 
 
 def urllib_transport(url: str, headers: dict, body: bytes, timeout: float):
-    """POST and return (status, response headers, body bytes)."""
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -65,8 +50,6 @@ def urllib_transport(url: str, headers: dict, body: bytes, timeout: float):
 
 
 class ChatClient:
-    """A minimal chat-completions client. ``transport`` is injectable for tests."""
-
     def __init__(
         self,
         api_key: str,

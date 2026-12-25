@@ -1,5 +1,3 @@
-"""Stage A evaluator primitives: positive, negative and negation cases."""
-
 import pytest
 
 from aps_scanner import textmatch as tm

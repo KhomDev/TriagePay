@@ -1,17 +1,3 @@
-//! The NEAR provider: memo-bound deposit intents, verified on-chain.
-//!
-//! Funding model (see the crate docs and docs/integrations/near.md):
-//! the payer moves NEP-141 tokens to the gateway account with
-//! ft_transfer, with the intent id as the transfer memo and exactly 1
-//! yoctoNEAR attached - either directly from their own account or through
-//! a policy-wallet contract's `pay`. The caller then submits the
-//! transaction hash (plus the signer id needed to look it up) as a hint.
-//! Observation re-reads the transaction and its receipt tree from the
-//! chain with wait_until "FINAL" and verifies the token contract's own
-//! transfer event (see the verify module) before producing an
-//! observation; the pure reconciliation in aps_payment decides funding,
-//! and the idempotent ledger applies it at most once per intent.
-
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -23,29 +9,15 @@ use aps_payment::{
 use crate::rpc::NearRpc;
 use crate::verify::{verify_tx_receipts, OrphanTransfer, ReceiptCheck, TransferEvidence};
 
-/// Environment variables understood by NearConfig::from_env.
 pub const ENV_PROVIDER: &str = "APS_PROVIDER";
-/// Selects the provider: "mock" (default) or "near".
 pub const ENV_RPC_URL: &str = "NEAR_RPC_URL";
-/// Network: "mainnet" or "testnet".
 pub const ENV_NETWORK: &str = "NEAR_NETWORK";
-/// The gateway NEAR account id (where deposits land).
 pub const ENV_GATEWAY_ACCOUNT: &str = "NEAR_GATEWAY_ACCOUNT";
-/// The NEP-141 contract id of the settlement asset (for example a USDC
-/// contract). Used as the asset_id of every intent.
 pub const ENV_ASSET_CONTRACT: &str = "NEAR_ASSET_CONTRACT";
-/// Per-call RPC timeout in seconds.
 pub const ENV_RPC_TIMEOUT_SECS: &str = "NEAR_RPC_TIMEOUT_SECS";
 
-/// How long after its expiry an intent with no chain evidence is kept, so
-/// that a transfer which landed in time but is presented late can still be
-/// recorded as an orphan for an operator refund. After this window an
-/// intent that only ever received unverified hints is forgotten: a hint is
-/// a free client assertion and must not pin state forever.
 pub const ORPHAN_GRACE_SECS: u64 = 3600;
 
-/// Configuration for the NEAR adapter. Every value is a public on-chain
-/// identifier or a public endpoint; keys are never part of this struct.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NearConfig {
     pub rpc_url: String,
@@ -56,10 +28,6 @@ pub struct NearConfig {
 }
 
 impl NearConfig {
-    /// The default public RPC endpoint for a network (FASTNEAR's free
-    /// tier). The official `rpc.{mainnet,testnet}.near.org` endpoints are
-    /// deprecated and answer every request with HTTP 429 (verified
-    /// 2026-11-06); `NEAR_RPC_URL` overrides this default.
     pub fn default_rpc_url(network: &str) -> &'static str {
         match network {
             "testnet" => "https://test.rpc.fastnear.com",
@@ -67,14 +35,6 @@ impl NearConfig {
         }
     }
 
-    /// Read the configuration from the environment.
-    ///
-    /// Returns Ok(None) when APS_PROVIDER is unset or "mock" (the mock
-    /// provider stays the default). Returns an error naming the missing
-    /// variables - names only, never values - when APS_PROVIDER=near is
-    /// requested but the configuration is incomplete. When NEAR_RPC_URL
-    /// is absent, the official public endpoint for the selected network
-    /// is used.
     pub fn from_env() -> Result<Option<NearConfig>, String> {
         let provider = std::env::var(ENV_PROVIDER).unwrap_or_default();
         let provider = provider.trim();
@@ -132,47 +92,26 @@ impl NearConfig {
     }
 }
 
-/// A client-supplied transaction hint: the hash to look up and the signer
-/// id the tx RPC method requires. Hints locate a transaction; they prove
-/// nothing - every material fact is re-read from the chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TxHint {
     pub signer_id: String,
     pub tx_hash: String,
 }
 
-/// What an on-chain verification produced, before it is applied to the
-/// intent state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verification {
-    /// The transaction is not visible or not final yet: poll again later.
     NotFinalYet,
-    /// The transaction executed and failed: the payment did not happen.
     Failed(String),
-    /// The transaction does not structurally match this intent (no
-    /// token receipt, wrong method, recipient, memo, or attached deposit).
-    /// A client error: no observation is recorded and no funds move.
     StructuralMismatch(String),
-    /// A finalized token receipt whose own nep141 ft_transfer event pays
-    /// the gateway account with this intent memo. amount_atomic is what
-    /// the event says moved - the pure reconciliation compares it to the
-    /// intent amount.
     Confirmed {
         tx_ref: String,
         amount_atomic: String,
     },
 }
 
-/// What NearProvider::prepare_fetch asks the caller to do next.
-///
-/// The API layer runs verify_tx on the blocking thread pool between the
-/// two calls, so the async runtime is never blocked by HTTP.
 #[derive(Debug, Clone)]
 pub enum FetchStep {
-    /// The observation is already final; return it directly.
     Ready(Observation),
-    /// Verify the hinted transaction, then call
-    /// NearProvider::apply_verification.
     Verify {
         rpc: NearRpc,
         intent: DepositIntent,
@@ -186,9 +125,7 @@ struct NearIntent {
     hint: Option<TxHint>,
     observation: Option<Observation>,
     refunded: bool,
-    /// The token receipt behind a confirmation.
     evidence: Option<TransferEvidence>,
-    /// Matching transfers that did not fund this intent.
     orphans: Vec<OrphanTransfer>,
 }
 
@@ -206,9 +143,6 @@ impl NearIntent {
     }
 }
 
-/// The NEAR payment provider: deterministic, verification-only, and
-/// replay-safe. Observations are idempotent - once an intent has a final
-/// observation, polling it again returns the same value forever.
 #[derive(Debug)]
 pub struct NearProvider {
     rpc: NearRpc,
@@ -221,7 +155,6 @@ pub struct NearProvider {
 }
 
 impl NearProvider {
-    /// Construct the provider with an explicit configuration.
     pub fn new(config: NearConfig) -> Result<Self, ProviderError> {
         let timeout = Duration::from_secs(config.timeout_secs.max(1));
         let rpc = NearRpc::new(&config.rpc_url, timeout)
@@ -237,32 +170,25 @@ impl NearProvider {
         })
     }
 
-    /// Override how long an expired intent without chain evidence is kept
-    /// (default [`ORPHAN_GRACE_SECS`]). Tests use a short window.
     pub fn with_orphan_grace_secs(mut self, secs: u64) -> Self {
         self.orphan_grace_secs = secs;
         self
     }
 
-    /// The configuration in use (public values only).
     pub fn config(&self) -> &NearConfig {
         &self.config
     }
 
-    /// Read-only view of an intent, if present.
     pub fn intent(&self, intent_id: &IntentId) -> Option<&DepositIntent> {
         self.intents.get(intent_id).map(|entry| &entry.intent)
     }
 
-    /// The token-receipt evidence behind an intent's confirmation.
     pub fn evidence(&self, intent_id: &IntentId) -> Option<&TransferEvidence> {
         self.intents
             .get(intent_id)
             .and_then(|entry| entry.evidence.as_ref())
     }
 
-    /// Matching transfers recorded against an intent that did not fund
-    /// it (refundable only by an operator-approved transfer).
     pub fn orphans(&self, intent_id: &IntentId) -> &[OrphanTransfer] {
         self.intents
             .get(intent_id)
@@ -270,15 +196,10 @@ impl NearProvider {
             .unwrap_or(&[])
     }
 
-    /// A handle on the RPC client, for read-only checks that do not
-    /// belong to an intent (the x402 facilitator /verify).
     pub fn rpc(&self) -> NearRpc {
         self.rpc.clone()
     }
 
-    /// Everything needed to check a hint that is NOT the intent's own
-    /// (for example a second payment for an already-funded intent)
-    /// without storing it. Pair with [`NearProvider::apply_check`].
     pub fn prepare_probe(
         &self,
         intent_id: &IntentId,
@@ -295,16 +216,6 @@ impl NearProvider {
         })
     }
 
-    /// Apply a completed receipt-level check: record its evidence and
-    /// orphans, then apply its verification.
-    ///
-    /// When the intent already has a final observation, nothing about
-    /// the funding changes: a confirmation from a different transaction
-    /// is recorded as an orphan, never as extra credit. A confirmed
-    /// amount that differs from the intent is also recorded as an
-    /// orphan (exact-amount semantics; the reconciliation never funds it)
-    /// and is not kept as the intent's evidence: the intent stays open
-    /// for the exact payment (see [`NearProvider::apply_verification`]).
     pub fn apply_check(
         &mut self,
         intent_id: &IntentId,
@@ -382,17 +293,6 @@ impl NearProvider {
         self.apply_verification(intent_id, check.verification)
     }
 
-    /// Forget the listed intents that expired without chain evidence of a
-    /// payment: no verified transfer, no orphan, no confirmation. Returns
-    /// the ids that were dropped. An intent with a recorded transfer is
-    /// always kept, so its record stays available for an operator refund.
-    ///
-    /// A submitted hint alone does not keep an intent: anyone can submit
-    /// any string. Every intent is kept for [`ORPHAN_GRACE_SECS`] after its
-    /// expiry, so a transfer that landed in time and is presented late is
-    /// still read and recorded. This bounds the memory that unpaid or
-    /// falsely hinted requirement requests can hold to the requests of one
-    /// validity window plus the grace window.
     pub fn forget_unpaid(&mut self, ids: &[IntentId]) -> Vec<IntentId> {
         let now = self.unix_now;
         let mut dropped = Vec::new();
@@ -414,18 +314,12 @@ impl NearProvider {
         dropped
     }
 
-    /// Advance the provider clock; never moves backwards. The gateway
-    /// calls this before each provider operation so expiry decisions
-    /// track wall time without sleeps.
     pub fn sync_clock(&mut self, now: u64) {
         if now > self.unix_now {
             self.unix_now = now;
         }
     }
 
-    /// Store the client hint for an intent. The latest hint wins until
-    /// the intent has a final observation; after that, a new hint is
-    /// rejected - a final observation cannot be changed.
     pub fn submit_hint(&mut self, intent_id: &IntentId, hint: TxHint) -> Result<(), ProviderError> {
         let entry = self
             .intents
@@ -447,8 +341,6 @@ impl NearProvider {
         Ok(())
     }
 
-    /// First half of an observation: decide whether chain data is needed
-    /// and, if so, hand out everything the blocking verifier needs.
     pub fn prepare_fetch(&mut self, intent_id: &IntentId) -> Result<FetchStep, ProviderError> {
         let entry = self
             .intents
@@ -485,24 +377,6 @@ impl NearProvider {
         })
     }
 
-    /// Second half of an observation: apply a completed verification.
-    /// Idempotent - if the intent already has a final observation, it is
-    /// returned unchanged.
-    ///
-    /// Only an exact-amount confirmation is final. Two results are
-    /// reported for the hinted transaction and leave the intent open, so
-    /// that a hint anyone can submit never decides the intent's fate:
-    ///
-    /// - a failed transaction (`Rejected`): nothing binds a failed
-    ///   transaction to this intent, so any failed transaction on chain
-    ///   could otherwise be used to close a requirement someone else is
-    ///   paying;
-    /// - a confirmed transfer of the wrong amount (`Confirmed`, which
-    ///   reconciles to a mismatch): a one-unit transfer carrying the memo
-    ///   could otherwise block the exact payment.
-    ///
-    /// In both cases a later hint for the real payment still funds the
-    /// intent, until it expires.
     pub fn apply_verification(
         &mut self,
         intent_id: &IntentId,
@@ -546,16 +420,6 @@ impl NearProvider {
     }
 }
 
-/// Verify a hinted transaction against an intent at the receipt level.
-/// Blocking (one or two RPC round-trips): the API layer runs it on the
-/// blocking thread pool.
-///
-/// Every fact is read from the chain: the final status, the receipt
-/// tree, the token receipt's executor, own status, method and attached
-/// deposit, and the token contract's own nep141 transfer event
-/// (recipient, memo, amount). The hint itself only locates the
-/// transaction. See [`crate::verify`] for the rules and
-/// [`crate::verify::verify_tx_receipts`] for the evidence and orphans.
 pub fn verify_tx(
     rpc: NearRpc,
     intent: &DepositIntent,
@@ -939,10 +803,6 @@ mod tests {
         ));
     }
 
-    /// Red-team RT-07: an unverified hint does not pin an expired intent
-    /// forever. It is kept through the grace window (a late, real transfer
-    /// can still be recorded) and forgotten after it; an intent with a
-    /// recorded orphan transfer is always kept.
     #[test]
     fn a_bare_hint_keeps_an_intent_only_for_the_grace_window() {
         let mut provider = NearProvider::new(config())
@@ -1006,9 +866,6 @@ mod tests {
         }
     }
 
-    /// Red-team P-06: expiry is decided by when the transfer landed. One
-    /// that landed before the expiry funds even when presented late; one
-    /// that landed after it, or whose block time is unknown, is an orphan.
     #[test]
     fn a_transfer_that_landed_in_time_funds_when_presented_late() {
         let mut provider = NearProvider::new(config()).unwrap();

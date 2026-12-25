@@ -1,16 +1,3 @@
-//! HTTP entry point.
-//!
-//! Reads APS_PORT (default 8080), binds loopback only, logs one startup
-//! line to stderr, and serves the router. Request bodies are never
-//! logged.
-//!
-//! Payment provider selection: APS_PROVIDER selects "mock" (default) or
-//! "near". The near provider additionally requires NEAR_NETWORK,
-//! NEAR_GATEWAY_ACCOUNT, and NEAR_ASSET_CONTRACT, and optionally
-//! NEAR_RPC_URL (official public endpoint per network when absent) and
-//! NEAR_RPC_TIMEOUT_SECS. Missing configuration fails fast at startup
-//! with the variable NAMES, never their values.
-
 use aps_api::payment::Provider;
 use aps_api::{router, AppState, DEV_CALLER};
 use aps_decision::DecisionSigner;
@@ -43,9 +30,6 @@ fn provider_from_env() -> Result<Provider, String> {
     }
 }
 
-/// x402 terms: APS_X402_PRICE_ATOMIC (price of one scan in atomic units
-/// of the settlement asset; default the price book's scan.v1 price) and
-/// APS_X402_MAX_TIMEOUT_SECS (requirement validity window).
 fn x402_terms_from_env(state: &AppState) -> Result<(aps_core::Amount, u64), String> {
     let config = state.x402().config();
     let price = match std::env::var("APS_X402_PRICE_ATOMIC") {

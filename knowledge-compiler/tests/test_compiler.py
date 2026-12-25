@@ -1,5 +1,3 @@
-"""Compiler tests: determinism, structure, fail-closed conflicts, mutation."""
-
 import json
 import pathlib
 import subprocess

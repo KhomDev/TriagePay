@@ -1,6 +1,3 @@
-//! The durable ledger handle: the core ledger, its journal, and the
-//! projection, kept in lockstep.
-
 use std::collections::BTreeMap;
 
 use aps_core::{
@@ -14,10 +11,8 @@ use crate::event::LedgerEvent;
 use crate::journal::{LedgerStore, SnapshotRow, StoredEvent};
 use crate::projection::{joined, IdempotencyEntry, IntentState, Projection};
 
-/// Open-time settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OpenOptions {
-    /// Write a projection snapshot every N journaled events; 0 disables.
     pub snapshot_every: u64,
 }
 
@@ -29,29 +24,20 @@ impl Default for OpenOptions {
     }
 }
 
-/// What happened while opening.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OpenReport {
-    /// Events replayed into the core ledger (always the whole journal).
     pub events_replayed: u64,
-    /// The snapshot the projection started from, if any.
     pub snapshot_seq: Option<u64>,
-    /// Events applied to the projection after the snapshot.
     pub tail_applied: u64,
-    /// The verified chain head.
     pub head: ChainHead,
 }
 
-/// Result of recording an API-level idempotency entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IdempotencyOutcome {
-    /// The entry is new and now journaled.
     Recorded,
-    /// The same request was recorded before; this is its stored entry.
     Replayed(IdempotencyEntry),
 }
 
-/// A core ledger whose every mutation is journaled.
 pub struct PersistentLedger<S: LedgerStore> {
     store: S,
     ledger: Ledger,
@@ -65,9 +51,6 @@ pub struct PersistentLedger<S: LedgerStore> {
 }
 
 impl<S: LedgerStore> PersistentLedger<S> {
-    /// Open a journal: verify the chain, replay it into a fresh core
-    /// ledger, restore the projection from the newest snapshot plus the
-    /// tail, and cross-check the two. Any failure refuses to open.
     pub fn open(store: S, options: OpenOptions) -> Result<Self, StoreError> {
         let rows = store.load_events()?;
         let head = chain::verify(&rows)?;
@@ -111,9 +94,6 @@ impl<S: LedgerStore> PersistentLedger<S> {
         })
     }
 
-    /// Rebuild the projection from the journal alone, ignoring snapshots.
-    /// Used by operators and tests to prove snapshot plus tail equals a
-    /// full replay.
     pub fn full_replay_projection(store: &S) -> Result<Projection, StoreError> {
         let rows = store.load_events()?;
         chain::verify(&rows)?;
@@ -132,7 +112,6 @@ impl<S: LedgerStore> PersistentLedger<S> {
         }
     }
 
-    /// Journal one event after the in-memory state already changed.
     fn commit(&mut self, event: LedgerEvent) -> Result<(), StoreError> {
         let body = match event.to_body() {
             Ok(body) => body,
@@ -164,7 +143,6 @@ impl<S: LedgerStore> PersistentLedger<S> {
         Ok(())
     }
 
-    /// Write a projection snapshot at the current head.
     pub fn snapshot_now(&mut self) -> Result<(), StoreError> {
         self.usable()?;
         if self.head.seq == 0 {
@@ -180,7 +158,6 @@ impl<S: LedgerStore> PersistentLedger<S> {
         self.store.put_snapshot(&snapshot)
     }
 
-    /// Deposit credit. Journaled unless it is an idempotent replay.
     pub fn deposit(
         &mut self,
         caller: &str,
@@ -203,7 +180,6 @@ impl<S: LedgerStore> PersistentLedger<S> {
         Ok(receipt)
     }
 
-    /// Reserve credit for a job. Journaled unless it is a replay.
     pub fn reserve(
         &mut self,
         caller: &str,
@@ -231,7 +207,6 @@ impl<S: LedgerStore> PersistentLedger<S> {
         Ok(reservation)
     }
 
-    /// Resolve a wire job id to the core id, `UnknownJob` when absent.
     pub fn job_id(&self, wire: &str) -> Result<JobId, StoreError> {
         self.job_ids
             .get(wire)
@@ -239,7 +214,6 @@ impl<S: LedgerStore> PersistentLedger<S> {
             .ok_or_else(|| StoreError::Core(aps_core::CoreError::UnknownJob(wire.to_string())))
     }
 
-    /// Move a job to running. Only the real transition is journaled.
     pub fn start(&mut self, job_id: &str) -> Result<JobState, StoreError> {
         self.usable()?;
         let id = self.job_id(job_id)?;
@@ -253,7 +227,6 @@ impl<S: LedgerStore> PersistentLedger<S> {
         Ok(state)
     }
 
-    /// Settle a running job. Journaled unless it is a replay.
     pub fn settle(
         &mut self,
         job_id: &str,
@@ -271,7 +244,6 @@ impl<S: LedgerStore> PersistentLedger<S> {
         Ok(settlement)
     }
 
-    /// Refund a reserved or running job. Journaled unless it is a replay.
     pub fn refund(&mut self, job_id: &str, reason: &str) -> Result<RefundReceipt, StoreError> {
         self.usable()?;
         let id = self.job_id(job_id)?;
@@ -285,8 +257,6 @@ impl<S: LedgerStore> PersistentLedger<S> {
         Ok(receipt)
     }
 
-    /// Record a payment-intent state change. Returns false, journaling
-    /// nothing, when the intent is already in that state.
     pub fn record_intent_state(
         &mut self,
         intent_id: &str,
@@ -326,9 +296,6 @@ impl<S: LedgerStore> PersistentLedger<S> {
         Ok(true)
     }
 
-    /// Record the response to an API request under a caller-scoped
-    /// idempotency key. The same request replays the stored entry; a
-    /// different request under the same key is a conflict.
     pub fn record_idempotency(
         &mut self,
         caller: &str,
@@ -364,52 +331,42 @@ impl<S: LedgerStore> PersistentLedger<S> {
         Ok(IdempotencyOutcome::Recorded)
     }
 
-    /// Look up an API-level idempotency entry.
     pub fn idempotency(&self, caller: &str, scope: &str, key: &str) -> Option<&IdempotencyEntry> {
         self.projection
             .idempotency
             .get(&joined(&[caller, scope, key]))
     }
 
-    /// The core ledger, for reads. Refused while poisoned, because the
-    /// in-memory state may then hold a mutation the journal lacks.
     pub fn ledger(&self) -> Result<&Ledger, StoreError> {
         self.usable()?;
         Ok(&self.ledger)
     }
 
-    /// The projection, for reads. Refused while poisoned.
     pub fn projection(&self) -> Result<&Projection, StoreError> {
         self.usable()?;
         Ok(&self.projection)
     }
 
-    /// The current chain head.
     pub fn head(&self) -> ChainHead {
         self.head
     }
 
-    /// True after a failed journal write.
     pub fn is_poisoned(&self) -> bool {
         self.poisoned
     }
 
-    /// Snapshots that failed to write since open.
     pub fn snapshot_failures(&self) -> u64 {
         self.snapshot_failures
     }
 
-    /// What the open did.
     pub fn open_report(&self) -> OpenReport {
         self.report
     }
 
-    /// The backend, for maintenance reads.
     pub fn store(&self) -> &S {
         &self.store
     }
 
-    /// Conservation over both the core ledger and the projection.
     pub fn is_conserved(&self) -> bool {
         self.ledger.is_conserved() && self.projection.check_conservation().is_ok()
     }
@@ -445,8 +402,6 @@ fn verify_snapshot(snapshot: &SnapshotRow, rows: &[StoredEvent]) -> Result<Proje
     Ok(projection)
 }
 
-/// Re-execute one journaled event through the core and require the same
-/// outcome that was recorded.
 fn replay_core(
     ledger: &mut Ledger,
     job_ids: &mut BTreeMap<String, JobId>,

@@ -1,55 +1,3 @@
-"""Leakage scanner: the privacy boundary of the compiler.
-
-A compile FAILS CLOSED (no artifact is written) when the serialized gates,
-migrations, or provenance labels contain any private marker: a denylisted
-term, a host path, a URL outside the allowlist, a NEAR-style account id,
-or a secret-like string. Findings report the pattern class and the JSON
-path only - never the matched text itself, so diagnostics can never become
-the leak they describe.
-
-Real denylisted terms (private protocol, project, and workspace names) are
-checked off-repo only. They are never written down in this repository, not
-even as digests: a published SHA-256 digest of a short, guessable word is
-reversible by hashing candidate words, so publishing it would publish the
-word. The operator keeps the real digests in a private file (see
-``APS_PRIVATE_DENYLIST`` below); CI and every default run check only the
-structural patterns plus the synthetic stand-ins.
-
-The published ``denylist.sha256`` next to this module holds only digests of
-synthetic stand-in names (``zz-published-canary``) so the mechanism is
-exercised in every run. The format is one lowercase 64-hex digest per line.
-The checker tokenizes candidate text into word, path-segment, camel-case,
-and joined multi-part variants and compares the digest of each variant
-against the loaded digests.
-
-Normalization rule for a term before hashing (see ``normalize_term``):
-NFKC, separators (whitespace, ``_``, ``.``, ``/``, ``\\``) folded to ``-``.
-A term written entirely in lowercase is case-insensitive (it matches any
-casing of the token); a term containing an uppercase letter is
-case-sensitive (it matches that exact casing only, so an all-caps marker
-never trips on the ordinary lowercase English word). Joined variants are
-compared in lowercase only, so a multi-part term must be written in
-lowercase; a case-sensitive term must be a single word.
-
-Private list: the environment variable ``APS_PRIVATE_DENYLIST`` names a
-file outside the repository with the real digests in the same format. The
-compiler, ``scan-tree`` (which checks only this list), and the privacy
-tests load it when the variable is
-set; CI runs without it, so real-term checks run only on the operator's
-host. A set-but-missing or malformed file fails closed. Even off-repo, a
-digest only spares the file from holding the plaintext; anyone who obtains
-the private file can recover guessable terms by dictionary hashing.
-
-Generic structural patterns (host-path prefixes, account-id shapes,
-secret-key shapes) stay literal below: they reveal nothing.
-
-Operator helpers (terms are read from stdin, never from argv, so they do
-not land in shell history; output never echoes a term):
-
-    python -m knowledge_compiler digest < terms.txt
-    python -m knowledge_compiler scan-tree --root <repo-root> [--require-private]
-"""
-
 import hashlib
 import json
 import os
@@ -89,31 +37,23 @@ HEX_RUN_PATTERN = re.compile(r"\b0x[0-9a-fA-F]{40,}\b")
 
 
 class DenylistError(ValueError):
-    """A denylist file is missing or malformed (the compile fails closed)."""
+    pass
 
 
 def digest(token):
-    """SHA-256 hex digest of one already-normalized token."""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def normalize_term(term):
-    """Normalize a denylist term exactly as the checker normalizes tokens."""
     text = unicodedata.normalize("NFKC", term).strip()
     return _SEPARATOR_PATTERN.sub("-", text).strip("-")
 
 
 def digest_for_term(term):
-    """The denylist line for a term (see the module docstring for casing)."""
     return digest(normalize_term(term))
 
 
 def parse_digest_lines(text, source="denylist"):
-    """Parse a digest file body: one lowercase 64-hex digest per line.
-
-    Blank lines are ignored; anything else fails closed. The error names
-    the line number only, never the line content.
-    """
     digests = set()
     for number, line in enumerate(text.splitlines(), 1):
         line = line.strip()
@@ -134,7 +74,6 @@ def read_digest_file(path, source):
 
 
 def load_private_denylist(environ=None):
-    """The real-term digests from APS_PRIVATE_DENYLIST, or empty when unset."""
     environ = os.environ if environ is None else environ
     private_path = environ.get(PRIVATE_DENYLIST_ENV, "").strip()
     if not private_path:
@@ -143,19 +82,11 @@ def load_private_denylist(environ=None):
 
 
 def load_denylist(environ=None, published_path=None):
-    """Published stand-in digests, plus the private file named by APS_PRIVATE_DENYLIST."""
     digests = set(read_digest_file(published_path or DENYLIST_PATH, "published denylist"))
     return frozenset(digests | load_private_denylist(environ))
 
 
 def token_variants(text):
-    """Every candidate token in the text, in exact and lowercase forms.
-
-    Variants: whole words, camel-case and letter/digit parts, and joined
-    variants of 2..MAX_JOINED_PARTS consecutive parts ("a-b", "a-b-c"),
-    which covers hyphenated, underscored, spaced, path-segment, and
-    camel-case spellings of a multi-part term.
-    """
     text = unicodedata.normalize("NFKC", text)
     variants = set()
     parts = []
@@ -172,17 +103,12 @@ def token_variants(text):
 
 
 def count_denylisted(text, digests):
-    """How many distinct token variants of the text are denylisted.
-
-    Returns a count only, so a caller cannot accidentally print the term.
-    """
     if not digests:
         return 0
     return sum(1 for variant in token_variants(text) if digest(variant) in digests)
 
 
 def _check_text(text, path, findings, digests):
-    """Scan one piece of serialized text; append (pattern, path) findings."""
     if count_denylisted(text, digests):
         findings.append(("denylisted term", path))
     for host_path in HOST_PATHS:
@@ -210,13 +136,6 @@ def _canonical(value):
 
 
 def scan_for_leakage(gates, migrations, provenance, denylist=None):
-    """Scan the compiled artifact parts; return a list of findings.
-
-    ``denylist`` defaults to ``load_denylist()`` (published stand-ins plus the
-    optional private file). Structural hash fields (payload_sha256,
-    provenance digests) are excluded by design: they are 64-hex digests of
-    already-scanned content, not secrets.
-    """
     digests = load_denylist() if denylist is None else denylist
     findings: list = []
     _check_text(_canonical(gates), "gates", findings, digests)
@@ -228,20 +147,12 @@ def scan_for_leakage(gates, migrations, provenance, denylist=None):
 
 
 def describe_findings(findings):
-    """One line per finding, without the matched text."""
     if not findings:
         return "no leakage detected"
     return "; ".join(f"[{pattern}] at {path}" for pattern, path in findings)
 
 
 def scan_public_text(text, digests=None):
-    """Pattern classes found in one piece of public report text.
-
-    Used by the scanner's report guard on free-text report fields (gate
-    reasons, the model's public rationale). Returns class names only,
-    never the matched text. Hash fields must not be passed here: a 64-hex
-    digest is indistinguishable from an implicit account id.
-    """
     digests = load_denylist() if digests is None else digests
     findings: list = []
     _check_text(text, "public", findings, digests)
@@ -259,10 +170,6 @@ def is_lockfile(relative):
 
 
 def scan_tree(root, digests):
-    """Scan every git-tracked text file under root; return (path, line) hits.
-
-    Third-party lockfiles (LOCKFILE_NAMES) are skipped.
-    """
     listing = subprocess.run(
         ["git", "-C", str(root), "ls-files", "-z"],
         check=True,

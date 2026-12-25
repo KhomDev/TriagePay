@@ -1,5 +1,3 @@
-"""Tests for the command-line scan bridge consumed by the Rust gateway."""
-
 import json
 import os
 import subprocess

@@ -1,22 +1,3 @@
-//! Payment-intent routes: funding credit from provider observations.
-//!
-//! This is the anti-spoofing surface of the gateway. A caller can create
-//! a deposit intent and poll it, but credit enters an account ONLY when
-//! the provider itself observes a confirmation that reconciles exactly
-//! (same amount, same asset) against the intent. A client assertion of
-//! "I paid" has no route into the ledger.
-//!
-//! Two providers sit behind one enum:
-//!
-//! - the deterministic mock (default; the scenario field is a test and
-//!   demo control surface that would not exist on a real adapter), and
-//! - the NEAR adapter, where the caller pays a NEP-141 ft_transfer to
-//!   the gateway account with the intent id as the memo and submits the
-//!   transaction hash as a hint. The adapter re-verifies every fact on
-//!   chain (status, contract, method, arguments, memo, deposit, amount)
-//!   before producing an observation; the chain fetch runs on the
-//!   blocking thread pool so the async runtime is never blocked.
-
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -35,25 +16,16 @@ use crate::dto::{AmountJson, DepositReceiptJson};
 use crate::error::ApiError;
 use crate::AppState;
 
-/// The caller identity the gateway itself acts under when funding
-/// credit from a provider confirmation.
 const GATEWAY_CALLER: &str = "payment-gateway";
 
-/// The asset id the mock provider settles x402 requirements in.
 pub const MOCK_X402_ASSET: &str = "mock:usdc";
 
-/// The active payment provider. The mock is the default; the NEAR
-/// adapter activates only through explicit environment configuration
-/// (APS_PROVIDER=near and friends), never implicitly.
 pub enum Provider {
-    /// Deterministic in-memory provider: the default for tests and demos.
     Mock(MockProvider),
-    /// NEAR adapter: on-chain deposit verification over JSON-RPC.
     Near(aps_near::NearProvider),
 }
 
 impl Provider {
-    /// The provider kind, surfaced in API responses.
     pub fn kind(&self) -> &'static str {
         match self {
             Provider::Mock(_) => "mock",
@@ -61,8 +33,6 @@ impl Provider {
         }
     }
 
-    /// Create a deposit intent. Mock scenarios are a mock-only control
-    /// surface and are rejected for the NEAR provider.
     pub async fn create_intent(
         &mut self,
         req: CreateIntent,
@@ -84,9 +54,6 @@ impl Provider {
         }
     }
 
-    /// First half of an observation, under the provider lock: either the
-    /// final answer, or what to read from the chain. The chain read itself
-    /// must run with the lock released (see [`observe_unlocked`]).
     pub fn begin_observe(&mut self, intent_id: &IntentId) -> Result<ObserveStep, ProviderError> {
         match self {
             Provider::Mock(mock) => mock.observe(intent_id).map(ObserveStep::Done),
@@ -99,7 +66,6 @@ impl Provider {
         }
     }
 
-    /// First half of a foreign-proof probe, under the provider lock.
     pub fn begin_probe(
         &mut self,
         intent_id: &IntentId,
@@ -116,12 +82,6 @@ impl Provider {
         }
     }
 
-    /// Second half: apply a chain read made with the lock released.
-    ///
-    /// Returns the observation and, when the check verified a transfer, the
-    /// token-receipt evidence behind it. The evidence is returned even when
-    /// the reconciliation refuses to fund (a wrong amount or a late
-    /// payment): a decision record can then show what was observed.
     pub fn finish_check(
         &mut self,
         intent_id: &IntentId,
@@ -136,10 +96,6 @@ impl Provider {
         }
     }
 
-    /// Observe an intent. For the NEAR provider the chain fetch runs on
-    /// the blocking thread pool; observations are idempotent. This holds
-    /// `&mut self` across the read: route handlers use
-    /// [`observe_unlocked`] instead, which releases the provider lock.
     pub async fn observe(&mut self, intent_id: &IntentId) -> Result<Observation, ProviderError> {
         match self {
             Provider::Mock(mock) => mock.observe(intent_id),
@@ -159,9 +115,6 @@ impl Provider {
         }
     }
 
-    /// Request a refund. The mock executes it instantly; the NEAR
-    /// provider returns a refund PROPOSAL that requires a human-approved
-    /// on-chain transfer (no automatic payout, by design).
     pub async fn request_refund(
         &mut self,
         intent_id: &IntentId,
@@ -173,8 +126,6 @@ impl Provider {
         }
     }
 
-    /// Submit a transaction hint for the NEAR provider. The mock
-    /// provider has no use for hints and rejects them.
     pub async fn submit_hint(
         &mut self,
         intent_id: &IntentId,
@@ -188,9 +139,6 @@ impl Provider {
         }
     }
 
-    /// Read-only view of an intent, if present. Syncs the provider clock
-    /// first so expiry status is current. Synchronous: safe to call inside
-    /// closures handed to AppState::with_payment.
     pub fn intent(&mut self, intent_id: &IntentId) -> Result<Option<DepositIntent>, ProviderError> {
         let now = unix_now();
         match self {
@@ -205,10 +153,6 @@ impl Provider {
         }
     }
 
-    /// The x402 network identifier, settlement asset and payee this
-    /// provider settles in. NEAR uses the CAIP-2-style ids `near:mainnet`
-    /// and `near:testnet`; the mock provider uses `aps:mock`, a
-    /// development-only network that no real x402 client would select.
     pub fn x402_identity(&self) -> (String, String, Option<String>) {
         match self {
             Provider::Mock(_) => ("aps:mock".to_string(), MOCK_X402_ASSET.to_string(), None),
@@ -223,7 +167,6 @@ impl Provider {
         }
     }
 
-    /// The token-receipt evidence behind a NEAR confirmation.
     pub fn evidence(&self, intent_id: &IntentId) -> Option<aps_near::TransferEvidence> {
         match self {
             Provider::Mock(_) => None,
@@ -231,7 +174,6 @@ impl Provider {
         }
     }
 
-    /// Orphaned transfers recorded against a NEAR intent.
     pub fn orphans(&self, intent_id: &IntentId) -> Vec<aps_near::OrphanTransfer> {
         match self {
             Provider::Mock(_) => Vec::new(),
@@ -239,7 +181,6 @@ impl Provider {
         }
     }
 
-    /// A read-only RPC handle (NEAR only), for the facilitator /verify.
     pub fn near_rpc(&self) -> Option<aps_near::rpc::NearRpc> {
         match self {
             Provider::Mock(_) => None,
@@ -247,9 +188,6 @@ impl Provider {
         }
     }
 
-    /// Check a transaction that is not the intent's own funding proof
-    /// (a second payment for a settled intent) and record any matching
-    /// transfer as an orphan. Never changes the funding observation.
     pub async fn record_foreign_proof(
         &mut self,
         intent_id: &IntentId,
@@ -272,9 +210,6 @@ impl Provider {
         near.apply_check(intent_id, check).map(|_| ())
     }
 
-    /// Forget expired intents nobody tried to pay; returns the ids that
-    /// are gone. The mock provider keeps no per-intent payment evidence,
-    /// so every listed id counts as forgotten there.
     pub fn forget_unpaid(&mut self, ids: &[IntentId]) -> Vec<IntentId> {
         match self {
             Provider::Mock(_) => ids.to_vec(),
@@ -282,7 +217,6 @@ impl Provider {
         }
     }
 
-    /// Sync the provider clock to wall time.
     pub fn sync_clock(&mut self, now: u64) {
         match self {
             Provider::Mock(mock) => mock.sync_clock(now),
@@ -291,26 +225,17 @@ impl Provider {
     }
 }
 
-/// POST /payment/intents request.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateIntentRequest {
-    /// Account credited when a matching confirmation is observed.
     pub account_id: String,
-    /// Asset identifier, opaque to the gateway. For the NEAR provider
-    /// this must equal the configured settlement asset contract.
     pub asset_id: String,
-    /// Amount in atomic units, as a decimal string.
     pub amount_atomic: String,
-    /// How long the intent stays open, in seconds.
     pub expires_in_secs: u64,
-    /// Mock-only behavior script. Absent means confirm on first poll.
-    /// Rejected when the NEAR provider is active.
     #[serde(default)]
     pub mock_scenario: Option<MockScenarioJson>,
 }
 
-/// Wire shape of a mock scenario.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MockScenarioJson {
@@ -342,7 +267,6 @@ impl TryFrom<MockScenarioJson> for MockScenario {
     }
 }
 
-/// GET /payment/intents/{intent_id} and creation response.
 #[derive(Debug, serde::Serialize)]
 pub struct IntentJson {
     pub intent_id: String,
@@ -352,21 +276,13 @@ pub struct IntentJson {
     pub amount: AmountJson,
     pub expires_at_unix: u64,
     pub status: String,
-    /// Which provider answered: "mock" or "near".
     pub provider: &'static str,
-    /// For the NEAR provider: the memo the payer must attach to the
-    /// ft_transfer. Always equal to the intent id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memo: Option<String>,
-    /// NEAR provider: transfers that matched this intent's memo and payee
-    /// but did not fund it (wrong amount, a second payment, or a payment
-    /// presented after expiry). Each is refundable only by an
-    /// operator-approved transfer. Absent when there are none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub orphans: Vec<OrphanJson>,
 }
 
-/// One orphaned transfer, as recorded from the token contract's event.
 #[derive(Debug, serde::Serialize)]
 pub struct OrphanJson {
     pub tx_hash: String,
@@ -376,12 +292,6 @@ pub struct OrphanJson {
     pub reason: String,
 }
 
-/// POST /payment/intents/{intent_id}/observations request body.
-///
-/// Optional: the mock provider observes without a body. The NEAR
-/// provider requires the transaction hint - the hash of the payer's
-/// ft_transfer and the signer id needed to look it up. Hints locate a
-/// transaction; the provider re-verifies every fact on chain.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObserveHintRequest {
@@ -389,11 +299,6 @@ pub struct ObserveHintRequest {
     pub tx_hash: String,
 }
 
-/// Create a deposit intent.
-///
-/// 201 with the intent (including the deposit instructions the caller
-/// pays to). Credit is NOT granted here; only a provider-observed,
-/// exactly matching confirmation funds the account.
 pub async fn create_intent(
     State(state): State<AppState>,
     body: Result<Json<CreateIntentRequest>, JsonRejection>,
@@ -430,7 +335,6 @@ pub async fn create_intent(
     ))
 }
 
-/// Fetch an intent.
 pub async fn get_intent(
     State(state): State<AppState>,
     Path(intent_id): Path<String>,
@@ -460,11 +364,6 @@ pub async fn get_intent(
     Ok(Json(json))
 }
 
-/// Fetch the latest payment decision record for an intent.
-///
-/// Only the NEAR provider produces records (the mock provider has no
-/// on-chain payment to describe), and a refused payment records one only
-/// once the intent is known. Absent a record this answers 404.
 pub async fn get_decision(
     State(state): State<AppState>,
     Path(intent_id): Path<String>,
@@ -479,13 +378,6 @@ pub async fn get_decision(
     }
 }
 
-/// Observe an intent: poll the provider and reconcile.
-///
-/// 200 with the observation, the reconciliation outcome, and - only when
-/// the provider confirmed a payment matching the intent exactly - the
-/// deposit receipt that funded the account. Replays are safe: the
-/// funding deposit is idempotent on the intent id, so observing twice
-/// never credits twice.
 pub async fn observe_intent(
     State(state): State<AppState>,
     Path(intent_id): Path<String>,
@@ -535,25 +427,16 @@ pub async fn observe_intent(
     Ok(Json(body))
 }
 
-/// What one observation of an intent produced.
 pub(crate) struct FundingResult {
     pub observation: Observation,
     pub outcome: ReconcileOutcome,
-    /// The ledger deposit, present exactly when `outcome` is Fund. It is
-    /// idempotent on the intent id: replays return the recorded receipt.
     pub deposit: Option<aps_core::DepositReceipt>,
     pub intent: DepositIntent,
-    /// The token receipt the check verified, when it verified one. Present
-    /// for a funded intent and also for a transfer that did not fund (wrong
-    /// amount, expired requirement), so a decision record can cite it.
     pub evidence: Option<aps_near::TransferEvidence>,
 }
 
-/// What [`Provider::begin_observe`] asks for next.
 pub enum ObserveStep {
-    /// The observation is final; no chain read is needed.
     Done(Observation),
-    /// Read this transaction from the chain, then apply the result.
     Fetch {
         rpc: aps_near::rpc::NearRpc,
         intent: DepositIntent,
@@ -561,8 +444,6 @@ pub enum ObserveStep {
     },
 }
 
-/// Read a transaction from the chain on the blocking pool. Runs with no
-/// lock held.
 async fn chain_check(
     rpc: aps_near::rpc::NearRpc,
     intent: DepositIntent,
@@ -573,11 +454,6 @@ async fn chain_check(
         .map_err(|err| ProviderError::Validation(format!("verification task failed: {err}")))?
 }
 
-/// Submit an optional hint and observe an intent, holding the provider
-/// lock only for the in-memory steps. The JSON-RPC read runs with the
-/// lock released, so one slow or bogus hint cannot stall every other
-/// payment route for the RPC timeout. Applying a check is idempotent, so
-/// two concurrent observations of one intent converge.
 pub(crate) async fn observe_unlocked(
     state: &AppState,
     intent_id: &IntentId,
@@ -602,9 +478,6 @@ pub(crate) async fn observe_unlocked(
     }
 }
 
-/// Probe a transaction that is not the intent's funding proof and record
-/// any matching transfer as an orphan, with the chain read outside the
-/// provider lock. Best effort.
 pub(crate) async fn probe_unlocked(state: &AppState, intent_id: &IntentId, hint: aps_near::TxHint) {
     let step = {
         let mut provider = state.payment().lock().await;
@@ -619,11 +492,6 @@ pub(crate) async fn probe_unlocked(state: &AppState, intent_id: &IntentId, hint:
     }
 }
 
-/// The one funding path: submit the hint (NEAR), observe the provider,
-/// reconcile purely, and - only on an exact match - deposit the intent
-/// amount into the account under the idempotency key `intent:<id>`.
-/// Both the payment-intent routes and the x402 transport call this, so
-/// an intent can never fund twice, whichever route observes it.
 pub(crate) async fn observe_and_fund(
     state: &AppState,
     intent_id: &IntentId,
@@ -694,14 +562,12 @@ fn normalize_hint_body(
     }))
 }
 
-/// POST /payment/intents/{intent_id}/refunds request.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IntentRefundRequest {
     pub reason: String,
 }
 
-/// Request a provider refund of a confirmed intent.
 pub async fn refund_intent(
     State(state): State<AppState>,
     Path(intent_id): Path<String>,
@@ -812,6 +678,4 @@ fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
-/// Intent registry stored on AppState (gateway-level link from intent to
-/// the account it funds).
 pub(crate) type IntentAccounts = Arc<RwLock<HashMap<String, String>>>;

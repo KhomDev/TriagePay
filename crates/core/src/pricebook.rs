@@ -1,42 +1,25 @@
-//! SKU price book: fixed prices for metered tool calls.
-//!
-//! Prices are integer amounts set at configuration time. The default
-//! book prices one deterministic finding scan (sku scan.v1) at exactly
-//! 1 USDC, and one two-stage triage (sku triage.v2: deterministic gates
-//! plus the advisory model judge) at a 1 USDC PLACEHOLDER until the
-//! benchmark evaluation measures the cost per call.
-
 use crate::error::CoreError;
 use crate::money::Amount;
 use std::collections::HashMap;
 
-/// Canonical SKU of one finding scan.
 pub const SCAN_SKU: &str = "scan.v1";
 
-/// Canonical SKU of one two-stage triage (Stage A gates plus Stage B model).
 pub const TRIAGE_V2_SKU: &str = "triage.v2";
 
-/// Placeholder price of `triage.v2` in whole USDC. It is NOT derived from a
-/// measured cost: the benchmark evaluation (prompt 05) replaces it with the
-/// measured cost per call plus margin.
 pub const TRIAGE_V2_PLACEHOLDER_USDC: u64 = 1;
 
-/// Fixed prices for metered tool SKUs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PriceBook {
     prices: HashMap<String, Amount>,
 }
 
 impl PriceBook {
-    /// An empty book.
     pub fn new() -> Self {
         PriceBook {
             prices: HashMap::new(),
         }
     }
 
-    /// The default book: one scan at exactly 1 USDC, and one triage.v2 call
-    /// at the placeholder price (see [`TRIAGE_V2_PLACEHOLDER_USDC`]).
     pub fn default_book() -> Self {
         let mut book = PriceBook::new();
         book.set_price(
@@ -57,8 +40,6 @@ impl PriceBook {
         book
     }
 
-    /// Register or update the price of a SKU. Zero prices are rejected:
-    /// free work is a configuration mistake, not a feature.
     pub fn set_price(&mut self, sku: &str, price: Amount) -> Result<(), CoreError> {
         if sku.trim().is_empty() {
             return Err(CoreError::Validation("sku must be non-empty".to_string()));
@@ -72,17 +53,14 @@ impl PriceBook {
         Ok(())
     }
 
-    /// The price of a SKU, if configured.
     pub fn price(&self, sku: &str) -> Option<Amount> {
         self.prices.get(sku).copied()
     }
 
-    /// Number of priced SKUs.
     pub fn len(&self) -> usize {
         self.prices.len()
     }
 
-    /// True when no SKU is priced.
     pub fn is_empty(&self) -> bool {
         self.prices.is_empty()
     }

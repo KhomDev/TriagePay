@@ -1,18 +1,3 @@
-//! `aps-admin`: operator CLI for callers and the journal.
-//!
-//! ```text
-//! aps-admin create-caller  --db PATH --caller ID
-//! aps-admin rotate-caller  --db PATH --caller ID
-//! aps-admin revoke-caller  --db PATH --caller ID
-//! aps-admin list-callers   --db PATH
-//! aps-admin verify-journal --db PATH
-//! aps-admin backup         --db PATH --out PATH
-//! ```
-//!
-//! `create-caller` and `rotate-caller` print the new API key on stdout
-//! exactly once; only its SHA-256 is stored. Nothing else ever prints key
-//! material. Exit codes: 0 success, 1 failure, 2 usage error.
-
 use std::process::ExitCode;
 
 use aps_store::{to_hex, CallerTable, OpenOptions, PersistentLedger, SqliteStore};

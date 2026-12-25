@@ -1,9 +1,3 @@
-"""CLI bridge v2: engine selection, the triage.v2 sku, and the demo verdict.
-
-The v1 contract (stdin JSON in, report JSON out, exit codes 0/2/1) is
-covered by test_cli.py and must keep passing unchanged.
-"""
-
 import json
 import os
 import pathlib

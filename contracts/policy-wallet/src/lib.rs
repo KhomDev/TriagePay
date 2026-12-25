@@ -1,22 +1,3 @@
-//! Spend-policy wallet contract.
-//!
-//! The wallet holds NEP-141 balances on behalf of its owner. Registered
-//! agent accounts call `pay` with zero deposit (a function-call access key
-//! is enough); the wallet checks the agent's policy through `policy-core`,
-//! reserves the amount, and performs the `ft_transfer` with 1 yoctoNEAR from
-//! its own balance. A failed transfer releases the reservation in the
-//! `on_pay_complete` callback.
-//!
-//! Every owner method requires exactly 1 yoctoNEAR attached and the owner
-//! as predecessor. Function-call access keys cannot attach a deposit, so no
-//! agent key can reach an owner method even when the key's method list
-//! would allow it.
-//!
-//! The contract has no upgrade method. Redeploying to a new account is the
-//! upgrade path. The owner can `close` a paused wallet whose allowlisted
-//! token balances are all zero; that deletes the wallet account and returns
-//! its NEAR, including the storage stake, to a beneficiary.
-
 #![warn(clippy::pedantic)]
 #![allow(
     clippy::cast_possible_truncation,
@@ -49,97 +30,47 @@ use policy_core::{
     Reservation, WalletGate, MAX_DAILY_HOLDS_PER_AGENT, MAX_OPEN_HOLDS_PER_AGENT, MAX_PAYEES,
 };
 
-/// The caller is not the wallet owner.
 pub const ERR_NOT_OWNER: &str = "ERR_NOT_OWNER";
-/// `pay` was called with a non-zero deposit.
 pub const ERR_DEPOSIT_NOT_ZERO: &str = "ERR_DEPOSIT_NOT_ZERO";
-/// `pay` was called with less gas than the transfer and callback need.
 pub const ERR_INSUFFICIENT_GAS: &str = "ERR_INSUFFICIENT_GAS";
-/// The memo is longer than [`MAX_MEMO_LEN`] bytes.
 pub const ERR_MEMO_TOO_LONG: &str = "ERR_MEMO_TOO_LONG";
-/// More than [`MAX_TOKENS`] tokens were allowlisted.
 pub const ERR_TOO_MANY_TOKENS: &str = "ERR_TOO_MANY_TOKENS";
-/// The wallet's own account was used as an agent, payee or destination.
 pub const ERR_SELF_ACCOUNT: &str = "ERR_SELF_ACCOUNT";
-/// `new` was called by someone other than this account or its parent.
 pub const ERR_INIT_NOT_ALLOWED: &str = "ERR_INIT_NOT_ALLOWED";
-/// `close` was called while the wallet is not paused.
 pub const ERR_NOT_PAUSED: &str = "ERR_NOT_PAUSED";
-/// The owner-approval queue already holds [`MAX_PENDING`] payments.
 pub const ERR_REVIEW_QUEUE_FULL: &str = "ERR_REVIEW_QUEUE_FULL";
-/// `approve_payment` or `reject_payment` named an id that is not waiting.
 pub const ERR_NOT_PENDING: &str = "ERR_NOT_PENDING";
 
-/// Largest number of payments waiting for the owner.
 pub const MAX_PENDING: usize = 8;
-/// Queued because the payee is not on the allowlist.
 pub const REASON_NEW_PAYEE: &str = "new_payee";
-/// Queued because the amount is above the owner's approval threshold.
 pub const REASON_ABOVE_THRESHOLD: &str = "above_threshold";
 
-/// Largest accepted memo, in bytes.
 pub const MAX_MEMO_LEN: usize = 256;
-/// Largest token allowlist.
-///
-/// Limits and the running total are kept per token. A cap sized for
-/// wNEAR (24 decimals) is not a cap on USDC (6 decimals): each token has
-/// its own `per_call_max`, `daily_max` and window. With one token,
-/// `set_agent` writes that token's limits. With two or more, `set_agent`
-/// only edits the payee list and `set_token_limits` sets each token.
 pub const MAX_TOKENS: usize = 8;
 
-/// Circle native USDC on NEAR mainnet (NEP-141, 6 decimals).
-///
-/// This is the contract Circle publishes as native USDC, not bridged
-/// USDC.e (`a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.factory.bridge.near`).
-/// Source: https://www.circle.com/blog/usdc-is-now-available-on-near
-/// (token address `17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1`)
-/// and https://developers.circle.com/stablecoins/usdc-contract-addresses .
 pub const USDC_MAINNET: &str = "17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1";
-/// `wrap.near`, the NEP-141 wrapper for native NEAR (24 decimals).
 pub const WRAP_NEAR: &str = "wrap.near";
-/// Beta ceiling for native USDC: 100 USDC, in 6-decimal atomic units.
 pub const BETA_USDC_CAP: u128 = 100_000_000;
-/// Beta ceiling for wNEAR: 10 wNEAR, in 24-decimal atomic units.
 pub const BETA_WNEAR_CAP: u128 = 10_000_000_000_000_000_000_000_000;
-/// A queued payment is dropped after this long. It never reserved spend.
 pub const HOLD_TTL_NS: u64 = 24 * 60 * 60 * 1_000_000_000;
 
-/// `set_agent` was asked for one pair of limits while several tokens are
-/// allowlisted. Those numbers are not a unit, so they are refused.
 pub const ERR_AMBIGUOUS_LIMITS: &str = "ERR_AMBIGUOUS_LIMITS";
-/// The deposit would put the wallet over its beta cap for that token.
 pub const ERR_BETA_CAP: &str = "ERR_BETA_CAP";
-/// The token is allowlisted, but this agent has no limit for it yet.
 pub const ERR_TOKEN_LIMITS_UNSET: &str = "ERR_TOKEN_LIMITS_UNSET";
 
-/// Gas attached to each `ft_transfer`.
 pub const GAS_FT_TRANSFER: Gas = Gas::from_tgas(15);
-/// Gas attached to each completion callback.
 pub const GAS_CALLBACK: Gas = Gas::from_tgas(10);
-/// Minimum prepaid gas for `pay` and `withdraw`: the transfer, the callback
-/// and headroom for the calling method itself. Below this the callback
-/// could run out of gas and leave a reservation unreleased.
 pub const GAS_MIN_PREPAID: Gas = Gas::from_tgas(35);
-/// Gas attached to each `ft_balance_of` query made by `close`.
 pub const GAS_BALANCE_QUERY: Gas = Gas::from_tgas(5);
-/// Gas attached to the `close` callback (balance checks plus the delete).
 pub const GAS_CLOSE_CALLBACK: Gas = Gas::from_tgas(15);
-/// Headroom `close` keeps for its own execution on top of the queries and
-/// the callback.
 pub const GAS_CLOSE_OVERHEAD: Gas = Gas::from_tgas(10);
-/// Largest `ft_balance_of` result accepted (a JSON-quoted u128).
 const MAX_BALANCE_RESULT_LEN: usize = 48;
 
-/// One yoctoNEAR, the deposit NEP-141 `ft_transfer` requires.
 const ONE_YOCTO: NearToken = NearToken::from_yoctonear(1);
 
-/// The NEP-141 methods the wallet calls on token contracts.
 #[ext_contract(ext_ft)]
 pub trait FungibleToken {
-    /// NEP-141 transfer; requires exactly 1 yoctoNEAR attached.
     fn ft_transfer(&mut self, receiver_id: AccountId, amount: U128, memo: Option<String>);
-    /// NEP-141 balance query.
     fn ft_balance_of(&self, account_id: AccountId) -> U128;
 }
 
@@ -150,11 +81,9 @@ enum StorageKey {
     Pending,
 }
 
-/// Limits and spend for one token. Atomic units are that token's own.
 #[near(serializers = [borsh, json])]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenBudget {
-    /// The NEP-141 contract these numbers are denominated in.
     pub token: AccountId,
     per_call_max: u128,
     daily_max: u128,
@@ -162,29 +91,17 @@ pub struct TokenBudget {
     window_index: u64,
 }
 
-/// An agent's stored policy. Limits and spend live in `budgets`, one entry
-/// per token, keyed by the token id, on single-token and multi-token
-/// wallets alike. Changing the allowlist therefore never moves, resets or
-/// re-labels a token's spend window (ToB C-SC-4, C-VA-2). Hold counters
-/// never move spend.
 #[near(serializers = [borsh])]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredAgent {
     payees: Vec<AccountId>,
     active: bool,
-    /// Open holds. Mirrors [`HoldQuota::open`].
     holds_open: u32,
-    /// Holds opened in `holds_window`. Rejecting one does not decrease it.
     holds_created: u32,
-    /// UTC day `holds_created` belongs to.
     holds_window: u64,
-    /// Per-token limits and spend. A token without an entry cannot be spent.
     budgets: Vec<TokenBudget>,
 }
 
-/// Beta custody of one token: the cap, and how much `ft_on_transfer` has
-/// accepted minus successful withdrawals. A direct `ft_transfer` does not
-/// pass through this counter.
 #[near(serializers = [borsh])]
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TokenCap {
@@ -213,153 +130,93 @@ impl StoredAgent {
     }
 }
 
-/// View of an agent's policy as of the current block.
 #[near(serializers = [json])]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentView {
-    /// Largest single payment.
     pub per_call_max: U128,
-    /// Largest total per UTC day.
     pub daily_max: U128,
-    /// Payee allowlist, sorted.
     pub payees: Vec<AccountId>,
-    /// False once revoked.
     pub active: bool,
-    /// Spent in the current UTC day (zero after rollover).
     pub spent_in_window: U128,
-    /// Remaining budget in the current UTC day.
     pub remaining: U128,
-    /// Current UTC day number.
     pub window_index: U64,
-    /// Block timestamp (ns) at which the window next resets.
     pub resets_at_ns: U64,
-    /// Per-token limits. One entry when the wallet has a single token.
     pub budgets: Vec<TokenBudgetView>,
-    /// Holds this agent currently has waiting.
     pub open_holds: u32,
-    /// Holds this agent has opened in the current UTC day.
     pub holds_today: u32,
 }
 
-/// One token's limits and spend, as of the current block.
 #[near(serializers = [json])]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenBudgetView {
-    /// The NEP-141 token contract.
     pub token: AccountId,
-    /// Largest single payment, in this token's atomic units.
     pub per_call_max: U128,
-    /// Largest total per UTC day, in this token's atomic units.
     pub daily_max: U128,
-    /// Spent in the current UTC day.
     pub spent_in_window: U128,
-    /// Remaining budget in the current UTC day.
     pub remaining: U128,
-    /// Current UTC day number.
     pub window_index: U64,
 }
 
-/// A payment reserved against the daily limit and not yet transferred.
 #[near(serializers = [borsh, json])]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingPayment {
-    /// The agent that called `pay`.
     pub agent_id: AccountId,
-    /// The NEP-141 token contract.
     pub token: AccountId,
-    /// The payee.
     pub receiver_id: AccountId,
-    /// Amount in token atomic units.
     pub amount: u128,
-    /// Memo to use if the owner approves.
     pub memo: Option<String>,
-    /// `new_payee` or `above_threshold`.
     pub reason: String,
-    /// UTC day the hold was checked against. Spend is reserved only on approve.
     pub window_index: u64,
-    /// Block timestamp (ns) when the hold was queued.
     pub created_at_ns: u64,
 }
 
-/// One queued payment, as returned by `get_pending`.
 #[near(serializers = [json])]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingView {
-    /// Id to pass to `approve_payment` or `reject_payment`.
     pub payment_id: U64,
-    /// The agent that called `pay`.
     pub agent_id: AccountId,
-    /// The NEP-141 token contract.
     pub token: AccountId,
-    /// The payee.
     pub receiver_id: AccountId,
-    /// Amount in token atomic units.
     pub amount: U128,
-    /// Memo that an approval will pass to `ft_transfer`.
     pub memo: Option<String>,
-    /// `new_payee` or `above_threshold`.
     pub reason: String,
-    /// UTC day the hold was checked against. Spend is reserved only on approve.
     pub window_index: U64,
-    /// Block timestamp (ns) when the hold was queued.
     pub created_at_ns: U64,
-    /// Block timestamp (ns) when the hold expires if still waiting.
     pub expires_at_ns: U64,
 }
 
-/// A beta deposit cap and how much of it `ft_on_transfer` has used.
 #[near(serializers = [json])]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DepositCapView {
-    /// The NEP-141 token contract.
     pub token: AccountId,
-    /// Maximum custody, in atomic units. The owner cannot raise a built-in cap.
     pub max_balance: U128,
-    /// Amount accepted through `ft_on_transfer` and not yet withdrawn.
     pub custody: U128,
 }
 
-/// Owner-approval settings.
 #[near(serializers = [json])]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewView {
-    /// Amounts strictly above this wait for the owner. Zero disables it.
     pub approval_threshold: U128,
-    /// When true, a payee outside the allowlist is queued instead of refused.
     pub review_unknown_payees: bool,
-    /// Payments currently waiting.
     pub pending_count: u64,
-    /// Queue capacity.
     pub max_pending: u64,
-    /// Open holds one agent may have at once.
     pub max_open_holds_per_agent: u32,
-    /// Holds one agent may open per UTC day.
     pub max_daily_holds_per_agent: u32,
-    /// Nanoseconds after which a hold is dropped.
     pub hold_ttl_ns: U64,
 }
 
-/// View of the wallet configuration.
 #[near(serializers = [json])]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigView {
-    /// Owner account.
     pub owner: AccountId,
-    /// True while paused.
     pub paused: bool,
-    /// Token allowlist, sorted.
     pub tokens: Vec<AccountId>,
-    /// Id the next payment will receive.
     pub next_payment_id: U64,
-    /// NEP-297 event standard name.
     pub event_standard: String,
-    /// NEP-297 event version.
     pub event_version: String,
-    /// Beta deposit caps. Empty when no allowlisted token has a cap.
     pub deposit_caps: Vec<DepositCapView>,
 }
 
-/// The spend-policy wallet.
 #[near(contract_state)]
 #[derive(PanicOnDefault)]
 pub struct PolicyWallet {
@@ -368,15 +225,10 @@ pub struct PolicyWallet {
     tokens: Vec<AccountId>,
     agents: LookupMap<AccountId, StoredAgent>,
     next_payment_id: u64,
-    /// Payments waiting for `approve_payment` or `reject_payment`.
     pending: LookupMap<u64, PendingPayment>,
-    /// Queue order, oldest first. Bounded by [`MAX_PENDING`].
     pending_order: Vec<u64>,
-    /// Zero means an allowlisted payment is never queued for its amount.
     approval_threshold: u128,
-    /// When true, `pay` to a payee outside the allowlist queues the payment.
     review_unknown_payees: bool,
-    /// Beta caps and custody. Tokens without an entry are uncapped.
     caps: Vec<TokenCap>,
 }
 
@@ -388,8 +240,6 @@ fn fail_with(code: &str, description: &str) -> ! {
     env::panic_str(&format!("{code}: {description}"))
 }
 
-/// `new` is allowed from this account, or from its parent. The parent is the
-/// factory when the wallet was created as `<name>.<factory>`.
 fn assert_initializer() {
     let me = env::current_account_id();
     let predecessor = env::predecessor_account_id();
@@ -425,17 +275,6 @@ fn normalize_tokens(mut tokens: Vec<AccountId>) -> Vec<AccountId> {
 
 #[near]
 impl PolicyWallet {
-    /// Initialize the wallet. Callable once.
-    ///
-    /// A direct deploy puts `new` in the same transaction as the deploy, signed
-    /// by this account. The factory puts `new` in the same receipt as
-    /// `create_account` and `deploy_contract`. In that receipt the predecessor
-    /// is the factory, which is this account's parent. Anyone else is refused,
-    /// so a two-step deploy cannot be front-run. `#[init]` still rejects a
-    /// second call.
-    /// `tokens` holds at most [`MAX_TOKENS`] contracts. Native USDC and
-    /// `wrap.near` start with the beta deposit cap; any other token is
-    /// uncapped until `set_deposit_cap`.
     #[init]
     pub fn new(owner: AccountId, tokens: Vec<AccountId>) -> Self {
         assert_initializer();
@@ -460,22 +299,6 @@ impl PolicyWallet {
 
     // ----- agent method ---------------------------------------------------
 
-    /// Pay `amount` of `token` to `receiver_id` on behalf of the calling
-    /// agent. Zero deposit; at least [`GAS_MIN_PREPAID`] gas.
-    ///
-    /// Refusals panic with a stable code and change no state: `ERR_PAUSED`,
-    /// `ERR_AGENT_INACTIVE`, `ERR_TOKEN_NOT_ALLOWED`, `ERR_PAYEE_NOT_ALLOWED`,
-    /// `ERR_ZERO_AMOUNT`, `ERR_PER_CALL_LIMIT`, `ERR_DAILY_LIMIT`,
-    /// `ERR_OVERFLOW`, `ERR_REVIEW_QUEUE_FULL`, `ERR_AGENT_OPEN_HOLDS`,
-    /// `ERR_AGENT_DAILY_HOLDS`, `ERR_TOKEN_LIMITS_UNSET`, plus
-    /// `ERR_DEPOSIT_NOT_ZERO`, `ERR_MEMO_TOO_LONG` and `ERR_INSUFFICIENT_GAS`.
-    ///
-    /// When the owner has turned review on, a new payee or an amount above
-    /// the threshold is queued instead of transferred. The hold is checked
-    /// against the caps but does not consume the daily cap. The return is
-    /// then the payment id. Otherwise the return is the transfer promise.
-    /// Review is off until `set_review_policy`. Expired holds are dropped
-    /// before the queue cap is applied.
     pub fn pay(
         &mut self,
         token: AccountId,
@@ -614,11 +437,6 @@ impl PolicyWallet {
         }))
     }
 
-    /// Completion callback for `pay`. Emits `pay_settled` on success; on
-    /// failure releases the reservation and emits `pay_failed`. Never
-    /// panics, so its state change is never reverted. Returns true when the
-    /// transfer settled. A settled payment lowers the token's beta custody
-    /// counter, so paying out frees deposit headroom (ToB C-SC-6).
     #[private]
     pub fn on_pay_complete(
         &mut self,
@@ -677,11 +495,6 @@ impl PolicyWallet {
 
     // ----- owner methods (exactly 1 yoctoNEAR, predecessor == owner) ------
 
-    /// Create or reconfigure an agent and mark it active. An existing
-    /// agent keeps its spend window, so reconfiguring inside a day cannot
-    /// reset the daily total. With exactly one allowlisted token the limits
-    /// apply to that token; otherwise pass zero limits and call
-    /// `set_token_limits` once per token. At most `MAX_PAYEES` payees.
     #[payable]
     pub fn set_agent(
         &mut self,
@@ -734,7 +547,6 @@ impl PolicyWallet {
         .emit();
     }
 
-    /// Revoke an agent. Its entry and spend window are kept.
     #[payable]
     pub fn revoke_agent(&mut self, agent_id: AccountId) {
         self.assert_owner();
@@ -746,11 +558,6 @@ impl PolicyWallet {
         WalletEvent::AgentRevoked { agent_id }.emit();
     }
 
-    /// Set one token's per-call and daily limits for an agent that already
-    /// exists. That token's spend in the current window is kept. The token
-    /// must be on the wallet allowlist. This does not change whether the
-    /// agent is active: a revoked agent stays revoked until `set_agent`
-    /// (ToB C-SE-1).
     #[payable]
     pub fn set_token_limits(
         &mut self,
@@ -773,12 +580,6 @@ impl PolicyWallet {
             .unwrap_or_else(|e| fail(e));
     }
 
-    /// Replace the token allowlist (at most [`MAX_TOKENS`]).
-    ///
-    /// Each token keeps its own limits. A token with no `set_token_limits`
-    /// (and, when it is the only token, no `set_agent` limits) cannot be
-    /// spent. Custody of a removed token is kept so a withdrawal still
-    /// lowers the beta counter.
     #[payable]
     pub fn set_tokens(&mut self, tokens: Vec<AccountId>) {
         self.assert_owner();
@@ -808,12 +609,6 @@ impl PolicyWallet {
         .emit();
     }
 
-    /// Lower, or set, the beta deposit cap for an allowlisted token.
-    ///
-    /// Native USDC and `wrap.near` have a built-in ceiling. The owner can
-    /// set a lower cap and can raise it back up to that ceiling, not past
-    /// it. Any other token starts uncapped; the owner may set a cap of
-    /// their own.
     #[payable]
     pub fn set_deposit_cap(&mut self, token: AccountId, max_balance: U128) {
         self.assert_owner();
@@ -836,7 +631,6 @@ impl PolicyWallet {
         }
     }
 
-    /// Pause every agent payment.
     #[payable]
     pub fn pause(&mut self) {
         self.assert_owner();
@@ -847,7 +641,6 @@ impl PolicyWallet {
         .emit();
     }
 
-    /// Resume agent payments.
     #[payable]
     pub fn unpause(&mut self) {
         self.assert_owner();
@@ -858,16 +651,6 @@ impl PolicyWallet {
         .emit();
     }
 
-    /// Set when `pay` queues a payment instead of transferring it.
-    ///
-    /// `approval_threshold` of zero disables the amount rule. A positive
-    /// threshold queues an allowlisted payment whose amount is strictly
-    /// greater. `review_unknown_payees` queues a payee that is not on the
-    /// allowlist; while it is false, that payee is still `ERR_PAYEE_NOT_ALLOWED`.
-    /// Either way the per-call limit, the daily limit, the token allowlist,
-    /// pause, and revocation still apply. A hold is checked against those
-    /// caps and does not consume the daily cap; `approve_payment` checks
-    /// them again and reserves the amount then.
     #[payable]
     pub fn set_review_policy(&mut self, approval_threshold: U128, review_unknown_payees: bool) {
         self.assert_owner();
@@ -875,11 +658,6 @@ impl PolicyWallet {
         self.review_unknown_payees = review_unknown_payees;
     }
 
-    /// Pay a queued payment. Owner only. The caps are checked again and the
-    /// amount is reserved now; a failed transfer releases it in
-    /// `on_pay_complete`. Refuses while the wallet is paused, the agent is
-    /// inactive, or the caps no longer allow the amount, and leaves the
-    /// queue entry in place so the owner can `reject_payment` instead.
     #[payable]
     pub fn approve_payment(&mut self, payment_id: U64) -> Promise {
         self.assert_owner();
@@ -940,8 +718,6 @@ impl PolicyWallet {
         })
     }
 
-    /// Drop a queued payment. A hold never reserved daily budget, so the
-    /// agent's spend does not change. Works while paused.
     #[payable]
     pub fn reject_payment(&mut self, payment_id: U64) {
         self.assert_owner();
@@ -949,8 +725,6 @@ impl PolicyWallet {
         self.drop_hold(payment_id.0);
     }
 
-    /// Drop each listed hold. Unknown ids fail the call. At most
-    /// [`MAX_PENDING`] ids. Duplicates are ignored after the first.
     #[payable]
     pub fn reject_payments(&mut self, payment_ids: Vec<U64>) {
         self.assert_owner();
@@ -968,7 +742,6 @@ impl PolicyWallet {
         }
     }
 
-    /// Drop every hold. Returns how many were dropped.
     #[payable]
     pub fn reject_all(&mut self) -> U64 {
         self.assert_owner();
@@ -981,17 +754,12 @@ impl PolicyWallet {
         U64(n)
     }
 
-    /// Drop holds older than [`HOLD_TTL_NS`]. Anyone may call this: it moves
-    /// no tokens and frees queue slots. Returns how many were dropped.
     pub fn expire_holds(&mut self) -> U64 {
         let before = self.pending_order.len();
         self.sweep_expired();
         U64((before - self.pending_order.len()) as u64)
     }
 
-    /// Transfer `amount` of any token the wallet holds to `to`. Works while
-    /// paused and for tokens no longer on the allowlist. Emits `withdrawn`
-    /// or `withdraw_failed` from the callback.
     #[payable]
     pub fn withdraw(&mut self, token: AccountId, amount: U128, to: AccountId) -> Promise {
         self.assert_owner();
@@ -1015,7 +783,6 @@ impl PolicyWallet {
             )
     }
 
-    /// Completion callback for `withdraw`. Returns true on success.
     #[private]
     pub fn on_withdraw_complete(&mut self, token: AccountId, amount: U128, to: AccountId) -> bool {
         if transfer_succeeded() {
@@ -1032,15 +799,6 @@ impl PolicyWallet {
 
     // ----- close ------------------------------------------------------------
 
-    /// Delete the wallet account and send its NEAR (including the storage
-    /// stake) to `beneficiary`. Owner only, exactly 1 yoctoNEAR, and only
-    /// while paused. Queries `ft_balance_of(wallet)` on every allowlisted
-    /// token; the callback deletes the account only if every balance is
-    /// zero, and otherwise emits `close_refused` and changes nothing.
-    ///
-    /// Tokens held but no longer allowlisted are not checked: withdraw them
-    /// first. `beneficiary` must be an existing account; NEAR sent by an
-    /// account deletion to a missing account is not recoverable.
     #[payable]
     pub fn close(&mut self, beneficiary: AccountId) -> PromiseOrValue<bool> {
         self.assert_owner();
@@ -1087,8 +845,6 @@ impl PolicyWallet {
         )
     }
 
-    /// Callback for `close`. Deletes the wallet account when every queried
-    /// balance is zero; a failed or unreadable query counts as non-zero.
     #[private]
     pub fn on_close_check(
         &mut self,
@@ -1124,9 +880,6 @@ impl PolicyWallet {
 
     // ----- funding ----------------------------------------------------------
 
-    /// NEP-141 receiver hook. Accepts the full amount from allowlisted
-    /// token contracts and refuses (panics, so the token refunds) any
-    /// other.
     pub fn ft_on_transfer(
         &mut self,
         sender_id: AccountId,
@@ -1159,7 +912,6 @@ impl PolicyWallet {
 
     // ----- views ------------------------------------------------------------
 
-    /// An agent's policy as of the current block, or null when unknown.
     pub fn get_agent(&self, agent_id: AccountId) -> Option<AgentView> {
         let now = env::block_timestamp();
         self.agents.get(&agent_id).map(|stored| {
@@ -1188,9 +940,6 @@ impl PolicyWallet {
         })
     }
 
-    /// Spent in the current UTC day by `agent_id` on the single-token budget;
-    /// zero when unknown or when limits are per token. Use [`get_token_spent`]
-    /// for one token.
     pub fn get_spent(&self, agent_id: AccountId) -> U128 {
         let now = env::block_timestamp();
         let Some(stored) = self.agents.get(&agent_id) else {
@@ -1201,7 +950,6 @@ impl PolicyWallet {
         }))
     }
 
-    /// Spent in the current UTC day by `agent_id` on `token`.
     pub fn get_token_spent(&self, agent_id: AccountId, token: AccountId) -> U128 {
         let now = env::block_timestamp();
         let Some(stored) = self.agents.get(&agent_id) else {
@@ -1210,7 +958,6 @@ impl PolicyWallet {
         U128(load_policy(stored, &token).map_or(0, |policy| policy.spent_at(now)))
     }
 
-    /// Payments waiting for the owner, oldest first.
     pub fn get_pending(&self) -> Vec<PendingView> {
         self.pending_order
             .iter()
@@ -1231,7 +978,6 @@ impl PolicyWallet {
             .collect()
     }
 
-    /// The owner-approval settings. Both switches default to off.
     pub fn get_review_policy(&self) -> ReviewView {
         ReviewView {
             approval_threshold: U128(self.approval_threshold),
@@ -1244,7 +990,6 @@ impl PolicyWallet {
         }
     }
 
-    /// Wallet configuration.
     pub fn get_config(&self) -> ConfigView {
         ConfigView {
             owner: self.owner.clone(),
@@ -1347,8 +1092,6 @@ impl PolicyWallet {
         }
     }
 
-    /// Budgets of the tokens on the allowlist. A budget kept for a removed
-    /// token (it still carries that day's spend) is not shown.
     fn budget_views(&self, stored: &StoredAgent, now: u64) -> Vec<TokenBudgetView> {
         stored
             .budgets
@@ -1358,7 +1101,6 @@ impl PolicyWallet {
             .collect()
     }
 
-    /// The budget of the wallet's only token, when it has exactly one.
     fn single_budget<'a>(&self, stored: &'a StoredAgent) -> Option<&'a TokenBudget> {
         match self.tokens.as_slice() {
             [token] => stored.budget(token),
@@ -1403,8 +1145,6 @@ impl PolicyWallet {
             )
     }
 
-    /// Exactly 1 yoctoNEAR attached and the owner as predecessor. The
-    /// deposit check runs first: a function-call key can never satisfy it.
     fn assert_owner(&self) {
         assert_one_yocto();
         if env::predecessor_account_id() != self.owner {
@@ -1413,8 +1153,6 @@ impl PolicyWallet {
     }
 }
 
-/// True unless the single promise this callback depends on failed. A
-/// non-empty success payload counts as success; it is not read.
 fn transfer_succeeded() -> bool {
     !matches!(env::promise_result_checked(0, 0), Err(PromiseError::Failed))
 }
@@ -1434,7 +1172,6 @@ fn empty_agent() -> StoredAgent {
     }
 }
 
-/// Built-in beta ceiling for a known mainnet token, if this id is one.
 fn builtin_cap(token: &AccountId) -> Option<u128> {
     match token.as_str() {
         USDC_MAINNET => Some(BETA_USDC_CAP),
@@ -1456,7 +1193,6 @@ fn initial_caps(tokens: &[AccountId]) -> Vec<TokenCap> {
         .collect()
 }
 
-/// The policy that applies to `token`, or `None` when that token has no limits.
 fn load_policy(stored: &StoredAgent, token: &AccountId) -> Option<AgentPolicy> {
     let budget = stored.budget(token)?;
     AgentPolicy::from_parts(
@@ -1470,8 +1206,6 @@ fn load_policy(stored: &StoredAgent, token: &AccountId) -> Option<AgentPolicy> {
     .ok()
 }
 
-/// Write back the spend of a policy loaded by [`load_policy`]. Limits are
-/// changed only by [`set_limits`].
 fn write_spend(stored: &mut StoredAgent, token: &AccountId, policy: &AgentPolicy) {
     stored.active = policy.active();
     if let Some(budget) = stored.budgets.iter_mut().find(|b| &b.token == token) {
@@ -1480,10 +1214,6 @@ fn write_spend(stored: &mut StoredAgent, token: &AccountId, policy: &AgentPolicy
     }
 }
 
-/// Set `token`'s limits for one agent. The token's spend window is kept
-/// (a lowered `daily_max` applies at once), and `active` is not touched.
-/// When a new budget is added, budgets of tokens that left the allowlist
-/// and carry no spend today are dropped, which bounds the list.
 fn set_limits(
     stored: &mut StoredAgent,
     tokens: &[AccountId],

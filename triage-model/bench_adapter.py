@@ -1,30 +1,3 @@
-"""Benchmark adapter: tool_input.jsonl in, tool_output.jsonl out.
-
-Reads the bountiability benchmark's tool input rows ``{id, title,
-hypothesis, source_dir}``, maps each into an envelope v2 (title plus
-hypothesis; source_dir is ignored), runs the triage engine, and writes one
-output row per input row, in input order, in the benchmark's tool output
-format:
-
-    {"id": ..., "score": 0..1}                     Stage A only
-    {"id": ..., "score": 0..1, "label": "medium"}  with --stage-b (severity call)
-    {"id": ..., "failed": true}                    bad row or fail-closed Stage B
-
-A failed row is an unpredicted row for the benchmark, never a 0.0 reject.
-The score is the Stage B probability times the Stage A penalty factor, or
-the penalty factor alone in Stage A-only mode. Both the factors and the
-thresholds are untuned until prompt 05; this adapter makes no accuracy
-claim.
-
-Usage:
-    python bench_adapter.py --input tool_input.jsonl --output tool_output.jsonl
-        [--stage-b] [--limit N]
-
---stage-b needs a configured model (APS_LIVE_MODEL=1 plus NEARAI_API_KEY,
-or APS_TRIAGE_CASSETTES). Output never echoes row text; the console gets
-counts only.
-"""
-
 import argparse
 import json
 import os
@@ -38,7 +11,6 @@ from triage_model.judge import judge_from_env
 
 
 def score_row(row, judge=None) -> dict:
-    """One output row for one parsed input row (never raises on bad rows)."""
     row_id = row.get("id") if isinstance(row, dict) else None
     try:
         envelope = from_benchmark_row(row)

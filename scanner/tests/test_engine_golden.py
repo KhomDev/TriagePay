@@ -1,5 +1,3 @@
-"""Golden decision cases, differential renaming, privacy, and replay."""
-
 import importlib.util
 import pathlib
 import re

@@ -87,12 +87,6 @@ function hostsOf(request) {
 
 const CROSS_ORIGIN = "This action only runs from the demo page itself.";
 
-/**
- * Throws 403 unless the request comes from this site's own page (or from
- * a non-browser client, which sends no Origin). A third-party page can
- * fire a "simple" cross-origin POST without a preflight, but it cannot
- * forge Origin or Sec-Fetch-Site (red-team RT-11).
- */
 export function assertSameOrigin(request) {
   const site = (request.headers.get("sec-fetch-site") || "").toLowerCase();
   if (site && site !== "same-origin" && site !== "none") {
@@ -135,13 +129,6 @@ async function readCapped(request, max) {
   return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString("utf8");
 }
 
-/**
- * Read a small JSON object body. Every POST that can sign goes through
- * here, so this is also where the request must be same-origin and typed
- * application/json (a cross-site form cannot send that type without a
- * preflight). `options.crossOrigin` is for webhooks that are not called
- * by a browser (Telegram), which authenticate on their own.
- */
 export async function readJson(request, max = 4096, options = {}) {
   if (!options.crossOrigin) assertSameOrigin(request);
   const type = (request.headers.get("content-type") || "").toLowerCase();

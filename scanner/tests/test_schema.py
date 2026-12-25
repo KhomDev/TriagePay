@@ -1,5 +1,3 @@
-"""Schema boundary and type validation tests."""
-
 from aps_scanner import FindingEnvelope
 from aps_scanner.schema import EVIDENCE_REF_MAX_LENGTH, EVIDENCE_REFS_MAX_COUNT
 

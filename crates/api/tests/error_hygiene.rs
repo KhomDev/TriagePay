@@ -1,14 +1,3 @@
-//! Error-hygiene integration tests for the HTTP API.
-//!
-//! A unique canary token is planted in every string field of a finding
-//! envelope and driven through every scan failure path plus the success
-//! path. The canary must never appear in any response body: no error
-//! message may reflect hostile envelope content, and a successful report
-//! must stay limited to its public fields. These tests make the threat
-//! model's "log assertions" verification row literally true at the
-//! response-body boundary, and pin the uniform error shape for 404s and
-//! the zero-value rejections.
-
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -20,12 +9,8 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
-/// One USDC (6 decimals) in atomic units.
 const ONE_UNIT: &str = "1000000";
 
-/// A unique canary token planted in every envelope string field. If it
-/// ever shows up in a response body, an error path is reflecting hostile
-/// input.
 const CANARY: &str = "CANARY7Q4X9Z";
 
 fn app() -> axum::Router {
@@ -96,7 +81,6 @@ async fn fund(app: &axum::Router, account: &str, atomic: &str, key: &str) {
     assert_eq!(status, StatusCode::CREATED, "deposit failed: {body}");
 }
 
-/// Reserve one USDC, start the job, and return its id.
 async fn running_job(app: &axum::Router, account: &str, key: &str) -> String {
     let job_id = reserved_job(app, account, key).await;
     let (status, body) = post(app, &format!("/jobs/{job_id}/start"), json!({})).await;
@@ -104,7 +88,6 @@ async fn running_job(app: &axum::Router, account: &str, key: &str) -> String {
     job_id
 }
 
-/// Reserve one USDC and leave the job in the Reserved state.
 async fn reserved_job(app: &axum::Router, account: &str, key: &str) -> String {
     let (status, body) = post(
         app,
@@ -127,7 +110,6 @@ async fn balances(app: &axum::Router, account: &str) -> Value {
     body
 }
 
-/// The atomic-units string of a nested `{atomic, decimal}` field.
 fn atomic_of(body: &Value, field: &str) -> String {
     body[field]["atomic"]
         .as_str()
@@ -141,8 +123,6 @@ fn error_code(body: &Value) -> &str {
         .unwrap_or_else(|| panic!("no error code: {body}"))
 }
 
-/// Assert the canary token (and therefore any envelope field value that
-/// carries it) is absent from the whole response body.
 fn assert_no_canary(context: &str, body: &Value) {
     let serialized = serde_json::to_string(body).expect("body serializes");
     assert!(
@@ -151,8 +131,6 @@ fn assert_no_canary(context: &str, body: &Value) {
     );
 }
 
-/// Assert the body is exactly `{"error": {"code": ..., "message": ...}}`
-/// with non-empty string values and no extra keys anywhere.
 fn assert_uniform_error_shape(body: &Value) {
     let root = body
         .as_object()
@@ -174,12 +152,10 @@ fn assert_uniform_error_shape(body: &Value) {
     assert!(!message.is_empty(), "message is non-empty: {body}");
 }
 
-/// A canary-bearing string for one envelope field.
 fn canary_value(purpose: &str) -> String {
     format!("{CANARY}-{purpose}")
 }
 
-/// A schema-valid envelope whose every string field carries the canary.
 fn canary_envelope() -> Value {
     json!({
         "title": canary_value("title"),
@@ -198,11 +174,6 @@ fn canary_envelope() -> Value {
     })
 }
 
-/// Every scan failure path answers with its contracted status and never
-/// reflects the canary: neither the over-length rejection (400), the
-/// malformed-JSON rejection (400), the non-running-job rejection (409),
-/// nor the scanner infrastructure failure (500). The refused scans leave
-/// the job uncharged.
 #[tokio::test]
 async fn scan_error_paths_never_reflect_the_canary() {
     let app = app();
@@ -259,8 +230,6 @@ async fn scan_error_paths_never_reflect_the_canary() {
     assert_eq!(atomic_of(&final_balances, "available"), "3000000");
 }
 
-/// An unknown envelope field is rejected with 400 and the job stays
-/// Running and uncharged (the scanner is the schema authority).
 #[tokio::test]
 async fn unknown_envelope_field_is_rejected_as_400() {
     let app = app();
@@ -281,8 +250,6 @@ async fn unknown_envelope_field_is_rejected_as_400() {
     assert_eq!(atomic_of(&final_balances, "settled_total"), "0");
 }
 
-/// The unknown-field 400 message must not echo the attacker-chosen field
-/// name. See the ignore reason for the product defect this documents.
 // FIXED (was a product bug found by this suite): the scanner CLI's
 // envelope loader echoed unknown field names as
 // "unknown envelope fields: <name, ...>", and scan.rs forwarded the
@@ -304,10 +271,6 @@ async fn unknown_field_name_is_not_echoed_in_error_body() {
     assert_no_canary("unknown-field rejection", &body);
 }
 
-/// A successful scan settles the job and answers with the settlement
-/// receipt plus the public report. The report carries exactly its eight
-/// public fields — no envelope content, no private labels — and the whole
-/// response stays canary-free.
 #[tokio::test]
 async fn successful_scan_report_is_canary_free_and_public_shaped() {
     let app = app();
@@ -386,8 +349,6 @@ async fn successful_scan_report_is_canary_free_and_public_shaped() {
     assert_eq!(atomic_of(&final_balances, "reserved"), "0");
 }
 
-/// Unknown account and unknown job responses share the uniform
-/// `{"error": {"code", "message"}}` shape with no extra keys.
 #[tokio::test]
 async fn not_found_responses_share_the_uniform_error_shape() {
     let app = app();
@@ -408,8 +369,6 @@ async fn not_found_responses_share_the_uniform_error_shape() {
     assert_eq!(error_code(&body), "unknown_job");
 }
 
-/// A zero-amount reservation is rejected with 400 before any credit is
-/// locked.
 #[tokio::test]
 async fn zero_amount_reservation_is_rejected() {
     let app = app();
@@ -434,8 +393,6 @@ async fn zero_amount_reservation_is_rejected() {
     assert_eq!(atomic_of(&final_balances, "reserved"), "0");
 }
 
-/// A settlement whose report hash is 64 zero hex characters is rejected
-/// with 400: a settlement must bind to real report content.
 #[tokio::test]
 async fn zero_report_hash_settlement_is_rejected() {
     let app = app();
@@ -459,8 +416,6 @@ async fn zero_report_hash_settlement_is_rejected() {
     assert_eq!(atomic_of(&final_balances, "settled_total"), "0");
 }
 
-/// Red-team P-05: the serde-backed routes never reflect an unknown field
-/// name into the 400 body.
 #[tokio::test]
 async fn unknown_field_names_are_not_reflected_by_typed_routes() {
     let app = app();

@@ -5,8 +5,6 @@ import type { Requirement } from "./x402.ts";
 
 export const TGAS = 1_000_000_000_000n;
 
-/** Default RPC per network. The official rpc.*.near.org endpoints are
- *  deprecated (HTTP 429 since 2026-11); FASTNEAR's free tier is used. */
 export const DEFAULT_RPC: Record<string, string> = {
   "near:mainnet": "https://free.rpc.fastnear.com",
   "near:testnet": "https://test.rpc.fastnear.com",
@@ -22,14 +20,6 @@ export type PlannedCall = {
   deposit: bigint;
 };
 
-/**
- * The single function call that pays `requirement`:
- * - direct: `ft_transfer` on the asset, 1 yoctoNEAR attached (needs a
- *   FullAccess key, because function-call keys cannot attach a deposit);
- * - wallet: the policy wallet's `pay`, zero deposit (works with a
- *   function-call key limited to `pay`); the wallet sends the ft_transfer.
- * Never ft_transfer_call: the server rejects it (the token may refund).
- */
 export function planPayment(requirement: Requirement, mode: Mode, wallet?: string): PlannedCall {
   const memo = requirement.extra?.memo;
   if (!memo) throw new Error("the requirement carries no extra.memo");
@@ -54,8 +44,6 @@ export function planPayment(requirement: Requirement, mode: Mode, wallet?: strin
   };
 }
 
-/** Mainnet writes need an exact, operator-approved plan; the CLI refuses
- *  them unless explicitly allowed. */
 export function assertNetworkAllowed(network: string, allowMainnet: boolean): void {
   if (network === "near:mainnet" && !allowMainnet) {
     throw new Error("refusing a mainnet payment without --allow-mainnet (mainnet writes need an approved plan)");

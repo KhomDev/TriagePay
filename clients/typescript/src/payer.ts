@@ -27,9 +27,6 @@ function loadKey(keyFile: string, account?: string): { accountId: string; secret
   return { accountId, secretKey };
 }
 
-/** Sign and send the payment; resolve once the transaction executed.
- *  The server waits for FINAL itself and answers settlement_pending
- *  until then. */
 export async function sendPayment(requirement: Requirement, options: PayerOptions): Promise<Proof> {
   const near: any = await import("near-api-js");
   const { accountId, secretKey } = loadKey(options.keyFile, options.account);

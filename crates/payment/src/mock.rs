@@ -1,9 +1,3 @@
-//! Deterministic mock payment provider.
-//!
-//! Models the flows a real provider exhibits: delayed finality,
-//! mismatched payments, expiry, rejection, duplicate observation, and
-//! one-shot refunds. The clock is injected so tests never sleep.
-
 use crate::types::{
     AssetId, CreateIntent, DepositIntent, IntentId, IntentStatus, Observation, ProviderError,
     RefundRequest,
@@ -11,40 +5,29 @@ use crate::types::{
 use aps_core::Amount;
 use std::collections::HashMap;
 
-/// Scriptable behavior for one mock intent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MockScenario {
-    /// Confirm on the Nth observe call (N >= 1).
     ConfirmOnPoll { polls: u32 },
-    /// Confirm immediately, but with a wrong amount (reconcile must
-    /// reject the mismatch).
     ConfirmWrongAmount { actual: Amount },
-    /// Confirm immediately, but with a wrong asset.
     ConfirmWrongAsset { asset: AssetId },
-    /// Never confirm; the intent eventually expires.
     NeverConfirm,
-    /// The provider rejects the intent outright.
     Reject { reason: String },
 }
 
-/// Deterministic clock in unix seconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct MockClock {
     now: u64,
 }
 
 impl MockClock {
-    /// A clock starting at the given unix time.
     pub fn new(now: u64) -> Self {
         MockClock { now }
     }
 
-    /// Current time, unix seconds.
     pub fn now(&self) -> u64 {
         self.now
     }
 
-    /// Advance the clock.
     pub fn advance(&mut self, seconds: u64) {
         self.now += seconds;
     }
@@ -58,7 +41,6 @@ struct MockIntent {
     refunded: bool,
 }
 
-/// In-memory deterministic provider.
 #[derive(Debug, Default)]
 pub struct MockProvider {
     clock: MockClock,
@@ -68,7 +50,6 @@ pub struct MockProvider {
 }
 
 impl MockProvider {
-    /// A provider whose clock starts at the given unix time.
     pub fn new(clock: MockClock) -> Self {
         MockProvider {
             clock,
@@ -78,7 +59,6 @@ impl MockProvider {
         }
     }
 
-    /// Create an intent with an explicit scenario.
     pub fn create_intent_with_scenario(
         &mut self,
         req: CreateIntent,
@@ -117,19 +97,14 @@ impl MockProvider {
         Ok(intent)
     }
 
-    /// Read-only view of an intent, if present.
     pub fn intent(&self, intent_id: &IntentId) -> Option<&DepositIntent> {
         self.intents.get(intent_id).map(|m| &m.intent)
     }
 
-    /// Mutable access to the deterministic clock for tests and demos.
     pub fn clock_mut(&mut self) -> &mut MockClock {
         &mut self.clock
     }
 
-    /// Advance the internal clock to the given unix time. Never moves
-    /// backward. The gateway calls this before each provider operation so
-    /// the mock provider tracks wall time without sleeps.
     pub fn sync_clock(&mut self, now: u64) {
         if now > self.clock.now {
             self.clock.now = now;

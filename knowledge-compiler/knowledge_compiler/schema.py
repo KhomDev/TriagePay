@@ -1,18 +1,3 @@
-"""Schema validation for knowledge sources and compiled artifacts.
-
-Fail closed: any unknown field, unknown evaluator id, illegal branch
-status, or malformed structure is a SchemaError, never a silent default.
-
-Two schema versions exist:
-
-- 1: the original nine-gate format (``rules-v0.synthetic.1``);
-- 2: the triage-engine v2 format (``rules-v1.public`` and the off-repo
-  private ruleset). Every gate names one public taxonomy category,
-  branches may carry a ``penalty`` factor in [0, 1], the ``Held`` status is
-  allowed, and the Stage A structured evaluators may be used (their
-  parameters are validated here and again by the scanner at load time).
-"""
-
 SCHEMA_VERSIONS = (1, 2)
 
 V1_EVALUATORS = frozenset(
@@ -141,7 +126,7 @@ ARTIFACT_FIELDS = frozenset(
 
 
 class SchemaError(ValueError):
-    """A source or artifact violated the schema. Always fail closed."""
+    pass
 
 
 def _require_mapping(value, what):
@@ -194,7 +179,6 @@ def _validate_v2_params(evaluator, params, path):
 
 
 def validate_condition(condition, path, schema_version=1):
-    """Validate one condition node (evaluator or combinator)."""
     condition = _require_mapping(condition, f"{path} condition")
     if "any_of" in condition or "all_of" in condition:
         if len(condition) != 1:
@@ -234,7 +218,6 @@ def validate_condition(condition, path, schema_version=1):
 
 
 def validate_gate(gate, path, schema_version=1):
-    """Validate one gate record."""
     gate = _require_mapping(gate, path)
     v2 = schema_version == 2
     _reject_unknown_fields(gate, V2_GATE_FIELDS if v2 else GATE_FIELDS, path)
@@ -279,7 +262,6 @@ def validate_gate(gate, path, schema_version=1):
 
 
 def validate_migration(migration, path):
-    """Validate one migration record."""
     migration = _require_mapping(migration, path)
     _reject_unknown_fields(migration, MIGRATION_FIELDS, path)
     _require_str(migration.get("id"), f"{path}.id")
@@ -297,12 +279,10 @@ def validate_migration(migration, path):
 
 
 def source_schema_version(document):
-    """The schema version a source document declares (default 1)."""
     return _require_schema_version(document.get("schema_version", 1), "source.schema_version")
 
 
 def validate_source(document):
-    """Validate one source document: {schema_version?, label, gates, migrations}."""
     document = _require_mapping(document, "source")
     _reject_unknown_fields(document, SOURCE_FIELDS, "source")
     schema_version = source_schema_version(document)
@@ -328,7 +308,6 @@ def validate_source(document):
 
 
 def validate_artifact(artifact):
-    """Validate a compiled ruleset artifact (the committed format)."""
     artifact = _require_mapping(artifact, "artifact")
     _reject_unknown_fields(artifact, ARTIFACT_FIELDS, "artifact")
     schema_version = _require_schema_version(

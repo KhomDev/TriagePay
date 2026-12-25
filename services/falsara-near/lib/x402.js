@@ -19,7 +19,6 @@ export const HEADER_RESPONSE = "payment-response";
 export const MEMO_PREFIX = "fal1";
 const MEMO = /^fal1_(\d{10})_([0-9a-f]{24})_([0-9a-f]{32})$/;
 
-/** Canonical JSON: object keys sorted at every level. */
 export function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value && typeof value === "object") {
@@ -40,17 +39,12 @@ function memoFields(terms, expiresAt, nonce, hash) {
   return [terms.route, String(expiresAt), nonce, hash, terms.amount, terms.payTo, terms.asset, terms.network];
 }
 
-/** A new memo for this body. `nowSec` and `nonce` are injectable for tests. */
 export function issueMemo(secret, terms, body, nowSec = Math.floor(Date.now() / 1000), nonce = randomBytes(12).toString("hex")) {
   const expiresAt = nowSec + terms.maxTimeoutSeconds;
   const value = `${MEMO_PREFIX}_${expiresAt}_${nonce}_${mac(secret, memoFields(terms, expiresAt, nonce, bodyHash(body)))}`;
   return { memo: value, expiresAt };
 }
 
-/**
- * Check a memo against this body and these terms.
- * Returns { ok: true, expiresAt } or { ok: false, reason }.
- */
 export function checkMemo(secret, terms, body, memo) {
   const match = MEMO.exec(String(memo || ""));
   if (!match) return { ok: false, reason: "invalid_payload" };
@@ -62,7 +56,6 @@ export function checkMemo(secret, terms, body, memo) {
   return { ok: true, expiresAt };
 }
 
-/** The PAYMENT-REQUIRED body for one route and one finding. */
 export function requirement(terms, memo, expiresAt, resourceUrl) {
   return {
     x402Version: 2,
@@ -98,7 +91,6 @@ export function encodeHeader(value) {
   return Buffer.from(JSON.stringify(value)).toString("base64");
 }
 
-/** Decode a base64 JSON header, or null. */
 export function decodeHeader(raw) {
   if (!raw || raw.length > 8192) return null;
   try {
@@ -112,10 +104,6 @@ export function decodeHeader(raw) {
 const HASH = /^[1-9A-HJ-NP-Za-km-z]{43,44}$/;
 const ACCOUNT = /^(?=.{2,64}$)[a-z0-9]+([-_.][a-z0-9]+)*$/;
 
-/**
- * Read a PAYMENT-SIGNATURE: the accepted terms must be ours, and the
- * payload must name a transaction and its signer.
- */
 export function parseSignature(terms, decoded) {
   if (!decoded) return { ok: false, reason: "invalid_payload" };
   const accepted = decoded.accepted || {};

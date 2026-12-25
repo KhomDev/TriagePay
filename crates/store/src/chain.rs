@@ -1,29 +1,17 @@
-//! The SHA-256 hash chain over journal rows.
-//!
-//! `hash(n) = SHA-256("aps-journal-v1" || prev_hash || seq_be64 ||
-//! len_be32(kind) || kind || len_be32(body) || body)`, with the genesis
-//! `prev_hash` all zero. Length prefixes keep the encoding unambiguous.
-
 use crate::error::StoreError;
 use crate::journal::StoredEvent;
 
-/// Domain separator for journal row hashes.
 pub const CHAIN_DOMAIN: &[u8] = b"aps-journal-v1";
 
-/// The `prev_hash` of the first row.
 pub const GENESIS_HASH: [u8; 32] = [0u8; 32];
 
-/// The last verified position of the chain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChainHead {
-    /// Sequence number of the last row; 0 for an empty journal.
     pub seq: u64,
-    /// Hash of the last row; the genesis hash for an empty journal.
     pub hash: [u8; 32],
 }
 
 impl ChainHead {
-    /// The head of an empty journal.
     pub const fn genesis() -> Self {
         ChainHead {
             seq: 0,
@@ -31,13 +19,11 @@ impl ChainHead {
         }
     }
 
-    /// The head as lowercase hex, for operators to record off-host.
     pub fn hash_hex(&self) -> String {
         crate::to_hex(&self.hash)
     }
 }
 
-/// Compute the hash of one row.
 pub fn row_hash(prev_hash: &[u8; 32], seq: u64, kind: &str, body: &str) -> [u8; 32] {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
@@ -53,7 +39,6 @@ pub fn row_hash(prev_hash: &[u8; 32], seq: u64, kind: &str, body: &str) -> [u8; 
     out
 }
 
-/// Build the next row after `head`.
 pub fn next_row(head: &ChainHead, kind: &str, body: String) -> StoredEvent {
     let seq = head.seq + 1;
     let hash = row_hash(&head.hash, seq, kind, &body);
@@ -66,8 +51,6 @@ pub fn next_row(head: &ChainHead, kind: &str, body: String) -> StoredEvent {
     }
 }
 
-/// Verify a full journal in order, from genesis. Returns the head and,
-/// for every row, its hash (index `seq - 1`).
 pub fn verify(rows: &[StoredEvent]) -> Result<ChainHead, StoreError> {
     let mut head = ChainHead::genesis();
     for row in rows {

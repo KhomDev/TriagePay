@@ -1,11 +1,3 @@
-"""Normalization behavior and the injection-flag advisory contract.
-
-The embedded-instruction flag is FLAGGING ONLY: for every corpus vector, the
-scan of the injected envelope and the scan of the same envelope with the
-injected text removed must produce an identical decision, confidence band,
-and per-gate statuses. Only contains_embedded_instructions may differ.
-"""
-
 import pytest
 
 from aps_scanner import FindingEnvelope, normalize_envelope, scan
@@ -166,7 +158,6 @@ def test_clean_envelope_is_not_flagged():
 
 
 def test_flag_sees_through_emphasis_fullwidth_and_format_characters():
-    """Red-team E-03: obfuscated instructions are still flagged."""
     from aps_scanner.normalize import _contains_embedded_instructions
 
     samples = [

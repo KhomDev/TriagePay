@@ -1,5 +1,3 @@
-//! API keys: 32 random bytes, shown once, stored as SHA-256 only.
-
 use std::fmt;
 
 use aps_store::{to_hex, CallerTable};
@@ -7,26 +5,21 @@ use zeroize::Zeroize;
 
 use crate::error::AuthError;
 
-/// Prefix of the presented token, so leaked keys are easy to grep for.
 pub const API_KEY_PREFIX: &str = "aps_";
 
-/// A raw API key. Zeroed on drop; `Debug` never prints it.
 pub struct ApiKey([u8; 32]);
 
 impl ApiKey {
-    /// A fresh key from the OS CSPRNG.
     pub fn generate() -> Result<Self, AuthError> {
         let mut bytes = [0u8; 32];
         getrandom::getrandom(&mut bytes).map_err(|err| AuthError::Random(err.to_string()))?;
         Ok(ApiKey(bytes))
     }
 
-    /// A key from known bytes (tests).
     pub fn from_bytes(bytes: [u8; 32]) -> Self {
         ApiKey(bytes)
     }
 
-    /// Parse a presented token: `aps_` followed by 64 lowercase hex.
     pub fn parse(token: &str) -> Result<Self, AuthError> {
         let hex = token
             .strip_prefix(API_KEY_PREFIX)
@@ -39,12 +32,10 @@ impl ApiKey {
             .ok_or(AuthError::ApiKeyMalformed)
     }
 
-    /// The token to hand to the caller, once.
     pub fn token(&self) -> String {
         format!("{API_KEY_PREFIX}{}", to_hex(&self.0))
     }
 
-    /// SHA-256 of the 32 key bytes: the only form that is stored.
     pub fn digest(&self) -> [u8; 32] {
         aps_store::sha256(&self.0)
     }
@@ -62,7 +53,6 @@ impl fmt::Debug for ApiKey {
     }
 }
 
-/// Extract the token from an `Authorization: Bearer <token>` value.
 pub fn parse_bearer(header: &str) -> Option<&str> {
     let (scheme, token) = header.trim().split_once(' ')?;
     if scheme.eq_ignore_ascii_case("bearer") && !token.trim().is_empty() {
@@ -72,10 +62,6 @@ pub fn parse_bearer(header: &str) -> Option<&str> {
     }
 }
 
-/// Resolve a presented token to its active caller id.
-///
-/// Lookup is by digest, so the comparison never touches key material in
-/// a timing-sensitive way. Unknown and revoked keys fail identically.
 pub fn authenticate_api_key<T: CallerTable + ?Sized>(
     table: &T,
     token: &str,
@@ -87,9 +73,6 @@ pub fn authenticate_api_key<T: CallerTable + ?Sized>(
     }
 }
 
-/// Generate a key for a new caller and register its digest. The returned
-/// key is the only copy; the caller of this function must hand it over
-/// and drop it.
 pub fn create_caller<T: CallerTable + ?Sized>(
     table: &mut T,
     caller_id: &str,
@@ -100,7 +83,6 @@ pub fn create_caller<T: CallerTable + ?Sized>(
     Ok(key)
 }
 
-/// Replace an active caller's key. The old key stops working at once.
 pub fn rotate_caller<T: CallerTable + ?Sized>(
     table: &mut T,
     caller_id: &str,

@@ -1,9 +1,3 @@
-"""Container healthcheck: GET /health on the local API (stdlib only).
-
-Exit 0 when the API answers {"status": "ok"}, 1 otherwise. Logs nothing on
-success and only the failure class on error, never a body.
-"""
-
 import json
 import os
 import sys

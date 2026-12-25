@@ -1,8 +1,3 @@
-//! End-to-end scan flow: pay, run the scanner, settle against the hash.
-//!
-//! These tests execute the real Python scanner as a subprocess, exactly
-//! as production would: no mocks between the API and the engine.
-
 use std::path::PathBuf;
 use std::time::Duration;
 

@@ -1,5 +1,3 @@
-"""bench_adapter smoke tests on synthetic rows (never benchmark data)."""
-
 import json
 import pathlib
 import subprocess

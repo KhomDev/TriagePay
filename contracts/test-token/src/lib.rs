@@ -1,11 +1,3 @@
-//! Minimal NEP-141 token for the policy-wallet sandbox tests.
-//!
-//! Every method delegates to the official `near-contract-standards`
-//! `FungibleToken`, in the shape of the near-sdk fungible-token example:
-//! NEP-141 core (with the 1-yoctoNEAR rule on transfers), the resolver,
-//! NEP-145 storage management and NEP-148 metadata. The whole supply is
-//! minted to `owner_id` at init. It exists only for local sandbox tests.
-
 use near_contract_standards::fungible_token::events::FtMint;
 use near_contract_standards::fungible_token::metadata::{
     FungibleTokenMetadata, FungibleTokenMetadataProvider, FT_METADATA_SPEC,
@@ -19,7 +11,6 @@ use near_contract_standards::storage_management::{
 use near_sdk::json_types::U128;
 use near_sdk::{log, near, AccountId, BorshStorageKey, NearToken, PanicOnDefault, PromiseOrValue};
 
-/// Decimals of the test token, matching native USDC.
 pub const DECIMALS: u8 = 6;
 
 #[near]
@@ -28,7 +19,6 @@ enum StorageKey {
     FungibleToken,
 }
 
-/// The test token.
 #[near(contract_state)]
 #[derive(PanicOnDefault)]
 pub struct TestToken {
@@ -37,7 +27,6 @@ pub struct TestToken {
 
 #[near]
 impl TestToken {
-    /// Mint `total_supply` to `owner_id`.
     #[init]
     pub fn new(owner_id: AccountId, total_supply: U128) -> Self {
         let mut token = FungibleToken::new(StorageKey::FungibleToken);

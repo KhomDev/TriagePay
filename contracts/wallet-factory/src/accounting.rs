@@ -1,48 +1,25 @@
-//! Pure fee accounting for `create_wallet`.
-//!
-//! The contract uses these functions so a property test can state the
-//! invariants without a chain:
-//! - a short deposit is returned in full by the runtime and pays no fee;
-//! - the excess over fee + storage is always refunded;
-//! - on success the fee reaches `fee_recipient` and the storage stays on
-//!   the new wallet;
-//! - on a failed creation the user is refunded the whole attachment and
-//!   `fee_recipient` receives nothing.
-
-/// Why a deposit was not accepted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuoteError {
-    /// `fee + storage` overflowed u128.
     Overflow,
-    /// The attachment was below fee + storage.
     Short,
 }
 
-/// Where an accepted deposit goes. Every field is in yoctoNEAR.
-/// The five amounts sum to the attachment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Flows {
-    /// Sent back to the user before the create promise.
     pub excess_refund: u128,
-    /// Locked on the new wallet. Zero when creation fails.
     pub storage_locked: u128,
-    /// Sent to `fee_recipient`. Zero unless creation succeeds.
     pub fee_to_recipient: u128,
-    /// Sent back to the user from the callback when creation fails.
     pub callback_refund: u128,
-    /// Returned by a panic, before any promise. The whole attachment.
     pub runtime_refund: u128,
 }
 
 impl Flows {
-    /// Everything that comes back to the user.
     pub fn user_refund(self) -> u128 {
         self.excess_refund
             .saturating_add(self.callback_refund)
             .saturating_add(self.runtime_refund)
     }
 
-    /// True when the five flows add up to `attached` with no overflow.
     pub fn conserves(self, attached: u128) -> bool {
         let mut sum = 0u128;
         for part in [
@@ -61,17 +38,10 @@ impl Flows {
     }
 }
 
-/// Fee plus storage, or [`QuoteError::Overflow`].
 pub fn required_deposit(fee: u128, storage: u128) -> Result<u128, QuoteError> {
     fee.checked_add(storage).ok_or(QuoteError::Overflow)
 }
 
-/// Split `attached` once creation has either succeeded or failed.
-///
-/// `Ok` is returned for a short deposit too: that case is a full runtime
-/// refund, which is still a complete accounting. `Err(Overflow)` is the
-/// only failure, and the contract treats it like a short deposit (panic,
-/// runtime refunds the attachment).
 pub fn settle(
     attached: u128,
     fee: u128,
@@ -112,9 +82,6 @@ pub fn settle(
     }
 }
 
-/// A wallet subaccount name. Two to 32 bytes, lowercase letters, digits,
-/// hyphen and underscore, not starting or ending with a separator. The full
-/// account id, `name.parent`, must fit in 64 bytes.
 pub fn wallet_account_id(parent: &str, name: &str) -> Result<String, &'static str> {
     if !(2..=32).contains(&name.len()) {
         return Err("name length");
@@ -148,10 +115,6 @@ mod tests {
     use proptest::prelude::*;
 
     proptest! {
-        /// Whatever the amounts and the outcome, the fee reaches the
-        /// recipient only when the wallet is created, the excess always
-        /// comes back, a failed creation refunds the user in full, and
-        /// nothing is created or destroyed.
         #[test]
         fn fee_excess_and_failure_refunds_are_exact(
             fee in 0u128..=u128::MAX / 4,

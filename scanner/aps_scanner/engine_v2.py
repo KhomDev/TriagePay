@@ -1,17 +1,3 @@
-"""Triage engine v2: Stage A gates, optional Stage B judge, combiner, report.
-
-``triage(envelope)`` accepts a v1 or v2 envelope (v1 is mapped into v2
-deterministically), runs Stage A, optionally asks a Stage B judge, and
-returns a TriageReport whose public JSON is leakage-guarded.
-
-Stage B is any callable ``judge(request: dict) -> dict``; the scanner never
-imports a model client itself (the triage-model package provides one).
-Whatever the judge returns is re-validated here; anything malformed, and
-any exception, becomes a fail-closed Stage B result, which the combiner
-treats as needs_evidence. The judge sees the injection flag but the flag
-never changes a gate.
-"""
-
 import dataclasses
 import math
 import re
@@ -56,7 +42,6 @@ def _fail_closed(failure, base=None):
 
 
 def sanitize_stage_b(result) -> dict:
-    """Re-validate a judge's result; anything off becomes fail-closed."""
     if not isinstance(result, dict):
         return _fail_closed("malformed_stage_b")
     status = result.get("status")
@@ -124,8 +109,6 @@ def sanitize_stage_b(result) -> dict:
 
 
 def stage_b_request(normalized, stage_a, content_hash) -> dict:
-    """What the judge sees: the normalized finding, Stage A's public
-    categories, the injection flag, and the cache-key hashes."""
     finding = dataclasses.asdict(normalized)
     finding.pop("contains_embedded_instructions", None)
     return {
@@ -205,8 +188,6 @@ class TriageReport:
 
 
 def _guard(report: TriageReport) -> TriageReport:
-    """Leakage-scan the free-text fields. A leaking rationale is withheld;
-    any other leak (ruleset reasons, ids) refuses the report."""
     rationale = report.stage_b.get("public_rationale")
     if rationale and not is_clean(rationale):
         report.stage_b = dict(report.stage_b, public_rationale=RATIONALE_WITHHELD)
@@ -228,7 +209,6 @@ def triage(
     judge=None,
     thresholds: combiner.Thresholds = combiner.DEFAULT_THRESHOLDS,
 ) -> TriageReport:
-    """Triage one finding. Same input, same judge output, same report."""
     if isinstance(envelope, FindingEnvelope) and not isinstance(envelope, FindingEnvelopeV2):
         envelope = from_v1(envelope)
     errors = envelope.validate()

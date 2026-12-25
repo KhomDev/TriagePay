@@ -50,7 +50,6 @@ export function decodeHeader(raw: string): any {
   }
 }
 
-/** Pick the near-tx-proof upfront entry; unknown flows are skipped. */
 export function selectRequirement(paymentRequired: any, network?: string): Requirement {
   if (!paymentRequired || paymentRequired.x402Version !== X402_VERSION) {
     throw new X402Error("the server did not answer with an x402 v2 PaymentRequired");
@@ -115,7 +114,6 @@ async function post(fetchImpl: typeof fetch, url: string, body: unknown, headers
   return { status: response.status, headers: response.headers, body: parsed };
 }
 
-/** Request, pay, retry: one paid call of an x402 near-tx-proof resource. */
 export async function payAndScan(baseUrl: string, envelope: unknown, pay: Payer, options: PayAndScanOptions = {}): Promise<PaidScan> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const sleep = options.sleep ?? defaultSleep;

@@ -1,10 +1,3 @@
-"""Response cache keyed by (envelope hash, ruleset hash, model id, prompt hash).
-
-Only validated ("ok") Stage B results are stored, so a replay of a cached
-finding returns a bit-identical result without a model call. Failures
-(timeouts, schema violations) are never cached.
-"""
-
 import hashlib
 import json
 import pathlib
@@ -37,8 +30,6 @@ class MemoryCache:
 
 
 class DirectoryCache:
-    """One canonical JSON file per key."""
-
     def __init__(self, directory):
         self.directory = pathlib.Path(directory)
 

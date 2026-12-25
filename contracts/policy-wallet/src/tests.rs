@@ -1,10 +1,3 @@
-//! Unit tests over near-sdk's mocked blockchain.
-//!
-//! The mocked runtime does not revert state on panic, so "no state change
-//! on refusal" is covered by the policy-core property tests and the sandbox
-//! integration tests; these tests cover method behaviour, access rules,
-//! error codes and events.
-
 use super::*;
 use near_sdk::test_utils::{get_created_receipts, get_logs, VMContextBuilder};
 use near_sdk::{testing_env, PromiseResult, RuntimeFeesConfig};
@@ -12,7 +5,6 @@ use policy_core::NANOS_PER_DAY;
 
 const PER_CALL: u128 = 50_000; // 0.05 USDC at 6 decimals
 const DAILY: u128 = 200_000; // 0.20 USDC
-/// 2026-11-01T01:00:00Z.
 const T0: u64 = 20_758 * NANOS_PER_DAY + 3_600 * 1_000_000_000;
 const DAY0: u64 = 20_758;
 
@@ -106,7 +98,6 @@ fn as_self() -> Ctx {
     Ctx::new(wallet())
 }
 
-/// A wallet with USDC allowlisted and one agent limited to the gateway.
 fn setup() -> PolicyWallet {
     as_self().set();
     let mut w = PolicyWallet::new(owner(), vec![usdc()]);
@@ -192,8 +183,6 @@ fn new_rejects_too_many_tokens() {
     PolicyWallet::new(owner(), tokens);
 }
 
-/// Two tokens are allowed. A limit sized for a 24-decimal token does not
-/// become a limit on a 6-decimal token: each token has its own budget.
 #[test]
 fn limits_sized_for_one_token_cannot_move_another() {
     let wnear = acc("wrap.near");
@@ -247,8 +236,6 @@ fn pay_reserves_schedules_transfer_and_emits() {
     assert_eq!((method.as_str(), deposit), ("on_pay_complete", 0));
 }
 
-/// Method name, attached yoctoNEAR and JSON args of a receipt's single
-/// function call.
 fn function_call(receipt: &near_sdk::mock::Receipt) -> (String, u128, String) {
     let calls: Vec<_> = receipt
         .actions
@@ -794,7 +781,6 @@ fn ft_on_transfer_refuses_other_tokens() {
 
 // ----- close ----------------------------------------------------------------------------
 
-/// A paused wallet with its one token (USDC) allowlisted.
 fn paused_wallet() -> PolicyWallet {
     let mut w = setup();
     as_owner().set();
@@ -1571,11 +1557,6 @@ fn failed_transfer_after_approval_releases_the_hold() {
             && event.contains(r#""release":"restored""#)));
 }
 
-/// The 2026-11-13 mainnet campaign (PR #7, finding 1) showed that unapproved
-/// holds reserved the daily budget and that eight of them filled the queue.
-/// Holds are checked and not reserved, and one agent can open only
-/// [`policy_core::MAX_OPEN_HOLDS_PER_AGENT`] of them, so an allowlisted
-/// payment still settles.
 #[test]
 fn unapproved_holds_should_not_block_an_allowlisted_payment() {
     let mut w = setup();
@@ -1607,13 +1588,11 @@ fn unapproved_holds_should_not_block_an_allowlisted_payment() {
 
 // ----- Trail of Bits skill run, 2026-11-14 ----------------------------------------
 
-/// Pay `amount` of `token` to the gateway as the agent.
 fn pay_token(w: &mut PolicyWallet, token: AccountId, amount: u128) {
     as_agent().set();
     settle(w.pay(token, gateway(), U128(amount), None));
 }
 
-/// A two-token wallet whose agent has `PER_CALL`/`DAILY` on both tokens.
 fn setup_two_tokens() -> PolicyWallet {
     as_self().set();
     let mut w = PolicyWallet::new(owner(), vec![usdc(), dai()]);

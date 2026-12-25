@@ -1,5 +1,3 @@
-//! End-to-end tests of the `aps-admin` binary against a scratch database.
-
 use std::process::Command;
 
 use aps_auth::{authenticate_api_key, ApiKey};

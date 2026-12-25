@@ -1,23 +1,3 @@
-//! NEP-413 signed requests: "your NEAR account is your API identity".
-//!
-//! Source: NEP-413, Status Final,
-//! <https://github.com/near/NEPs/blob/master/neps/nep-0413.md>, accessed
-//! 2026-10-21, as recorded in `docs/research/nep413-signed-messages.md`.
-//!
-//! Signed bytes: `SHA-256(borsh(u32 2^31 + 413) || borsh(Payload))`, where
-//! `Payload = { message: String, nonce: [u8; 32], recipient: String,
-//! callbackUrl: Option<String> }` in that order. The wallet signs the
-//! 32-byte hash with an ed25519 **full-access** key.
-//!
-//! Server-side profile (see `docs/operations/auth.md`):
-//! - `recipient` is the service's fixed identifier, never client input;
-//! - `message` is the canonical JSON of `{scheme, method, path,
-//!   body_sha256, timestamp_ms}`, rebuilt from server-side values;
-//! - `callbackUrl` is none;
-//! - the key must be a full-access key of the claimed account, checked
-//!   through an injected [`AccessKeyLookup`];
-//! - the timestamp must sit inside a window, and the nonce is single use.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -29,13 +9,10 @@ use serde::Serialize;
 
 use crate::error::AuthError;
 
-/// The NEP-413 tag, 2^31 + 413.
 pub const NEP413_TAG: u32 = 2_147_484_061;
 
-/// The `scheme` field of the canonical request message.
 pub const MESSAGE_SCHEME: &str = "aps-nep413-request-v1";
 
-/// Borsh bytes of the NEP-413 payload, prefixed with the tag.
 pub fn payload_bytes(
     message: &str,
     nonce: &[u8; 32],
@@ -61,7 +38,6 @@ pub fn payload_bytes(
     out
 }
 
-/// The 32-byte hash a NEP-413 wallet signs.
 pub fn payload_hash(
     message: &str,
     nonce: &[u8; 32],
@@ -80,9 +56,6 @@ struct CanonicalRequest<'a> {
     timestamp_ms: u64,
 }
 
-/// The canonical message for an HTTP request. A browser client produces
-/// the same bytes with `JSON.stringify({scheme, method, path,
-/// body_sha256, timestamp_ms})` in that key order.
 pub fn canonical_message(
     method: &str,
     path: &str,
@@ -111,8 +84,6 @@ fn validate_method(method: &str) -> Result<(), AuthError> {
     Ok(())
 }
 
-/// Path and query as received: printable ASCII, no quote or backslash,
-/// so the canonical JSON is the same in every JSON encoder.
 fn validate_path(path: &str) -> Result<(), AuthError> {
     let ok = path.starts_with('/')
         && path.len() <= 2048
@@ -128,8 +99,6 @@ fn validate_path(path: &str) -> Result<(), AuthError> {
     }
 }
 
-/// NEAR account id rules: 2 to 64 characters, dot-separated parts of
-/// `[a-z0-9]` joined by single `-` or `_`.
 pub fn is_valid_account_id(account_id: &str) -> bool {
     if account_id.len() < 2 || account_id.len() > 64 {
         return false;
@@ -148,7 +117,6 @@ pub fn is_valid_account_id(account_id: &str) -> bool {
     })
 }
 
-/// Parse `ed25519:<base58>` into a verifying key.
 pub fn parse_public_key(text: &str) -> Result<VerifyingKey, AuthError> {
     let encoded = match text.split_once(':') {
         Some(("ed25519", rest)) => rest,
@@ -169,29 +137,20 @@ pub fn parse_public_key(text: &str) -> Result<VerifyingKey, AuthError> {
         .map_err(|_| AuthError::Malformed("public key is not a valid ed25519 point".into()))
 }
 
-/// Render a verifying key as `ed25519:<base58>`.
 pub fn format_public_key(key: &VerifyingKey) -> String {
     format!("ed25519:{}", bs58::encode(key.as_bytes()).into_string())
 }
 
-/// The authentication fields a client sends (as headers in the API).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignedRequest {
-    /// `X-NEAR-Account`
     pub account_id: String,
-    /// `X-NEAR-Public-Key`, `ed25519:<base58>`
     pub public_key: String,
-    /// `X-NEAR-Signature`, standard base64 of 64 bytes
     pub signature_b64: String,
-    /// `X-NEAR-Nonce`, standard base64 of 32 bytes
     pub nonce_b64: String,
-    /// `X-NEAR-Timestamp`, unix milliseconds
     pub timestamp_ms: u64,
 }
 
 impl SignedRequest {
-    /// Sign a request as a client would. Used by tests and by agent
-    /// clients that hold a full-access identity key.
     #[allow(clippy::too_many_arguments)]
     pub fn sign(
         signing_key: &SigningKey,
@@ -216,26 +175,19 @@ impl SignedRequest {
     }
 }
 
-/// Permission of an access key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyPermission {
     FullAccess,
     FunctionCall,
 }
 
-/// Result of looking up one key on one account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyLookup {
     Found(KeyPermission),
-    /// The account exists but does not hold the key (or it was deleted).
     Missing,
-    /// The account does not exist (nearcore 2.14 `UNKNOWN_ACCOUNT`).
     UnknownAccount,
 }
 
-/// Look up one key on one account. The production implementation is a
-/// read-only RPC `query` with `request_type: "view_access_key"` at
-/// `finality: "final"`; see `docs/operations/auth.md`.
 pub trait AccessKeyLookup {
     fn lookup(&self, account_id: &str, public_key: &str) -> Result<KeyLookup, AuthError>;
 }
@@ -246,23 +198,18 @@ impl<T: AccessKeyLookup + ?Sized> AccessKeyLookup for &T {
     }
 }
 
-/// One page of `view_access_key_list`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyListPage {
     pub keys: Vec<(String, KeyPermission)>,
-    /// Cursor for the next page (`after_key`); `None` on the last page.
     pub next_after: Option<String>,
 }
 
-/// Result of fetching one page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListResult {
     Page(KeyListPage),
     UnknownAccount,
 }
 
-/// A paginated `view_access_key_list` source (nearcore 2.14 adds
-/// `after_key` and `limit`, and caps an unpaginated list at 100 keys).
 pub trait AccessKeyListSource {
     fn list_page(
         &self,
@@ -272,8 +219,6 @@ pub trait AccessKeyListSource {
     ) -> Result<ListResult, AuthError>;
 }
 
-/// An [`AccessKeyLookup`] over a paginated key list, for RPC nodes where
-/// the single-key view is unavailable.
 pub struct PaginatedLookup<S> {
     source: S,
     page_limit: u32,
@@ -281,7 +226,6 @@ pub struct PaginatedLookup<S> {
 }
 
 impl<S> PaginatedLookup<S> {
-    /// `page_limit` keys per page, at most `max_pages` pages per lookup.
     pub fn new(source: S, page_limit: u32, max_pages: u32) -> Self {
         PaginatedLookup {
             source,
@@ -319,9 +263,6 @@ impl<S: AccessKeyListSource> AccessKeyLookup for PaginatedLookup<S> {
     }
 }
 
-/// Caches positive full-access results for a short TTL. Misses and
-/// function-call results are never cached, so a newly added key works at
-/// once, and a deleted key stops working within the TTL.
 pub struct CachedLookup<L> {
     inner: L,
     ttl: Duration,
@@ -360,7 +301,6 @@ impl<L: AccessKeyLookup> AccessKeyLookup for CachedLookup<L> {
     }
 }
 
-/// In-memory key registry for tests and local demos.
 #[derive(Default)]
 pub struct MemoryKeyLookup {
     accounts: Mutex<HashMap<String, Vec<(String, KeyPermission)>>>,
@@ -371,7 +311,6 @@ impl MemoryKeyLookup {
         Self::default()
     }
 
-    /// Add a key to an account, creating the account.
     pub fn add_key(&self, account_id: &str, public_key: &str, permission: KeyPermission) {
         if let Ok(mut accounts) = self.accounts.lock() {
             accounts
@@ -381,7 +320,6 @@ impl MemoryKeyLookup {
         }
     }
 
-    /// Delete a key from an account.
     pub fn delete_key(&self, account_id: &str, public_key: &str) {
         if let Ok(mut accounts) = self.accounts.lock() {
             if let Some(keys) = accounts.get_mut(account_id) {
@@ -408,10 +346,7 @@ impl AccessKeyLookup for MemoryKeyLookup {
     }
 }
 
-/// Single-use nonce storage.
 pub trait NonceStore {
-    /// Record a nonce for an account until `expires_at_ms`. Returns true
-    /// when it was fresh, false on replay. Must be atomic.
     fn consume(
         &self,
         account_id: &str,
@@ -433,9 +368,6 @@ impl<T: NonceStore + ?Sized> NonceStore for &T {
     }
 }
 
-/// Process-local nonce store. Loses its contents on restart; use the
-/// SQLite store when replay protection must survive a restart inside the
-/// timestamp window.
 #[derive(Default)]
 pub struct MemoryNonceStore {
     seen: Mutex<HashMap<(String, [u8; 32]), u64>>,
@@ -481,19 +413,14 @@ impl NonceStore for aps_store::SqliteStore {
     }
 }
 
-/// Verifier settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifierConfig {
-    /// The fixed NEP-413 `recipient` of this service.
     pub recipient: String,
-    /// Oldest accepted timestamp, relative to now.
     pub max_age_ms: u64,
-    /// Furthest-future accepted timestamp, relative to now.
     pub max_future_skew_ms: u64,
 }
 
 impl VerifierConfig {
-    /// Five minutes back, thirty seconds forward.
     pub fn new(recipient: impl Into<String>) -> Self {
         VerifierConfig {
             recipient: recipient.into(),
@@ -503,14 +430,12 @@ impl VerifierConfig {
     }
 }
 
-/// A successfully authenticated NEAR account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedAccount {
     pub account_id: String,
     pub public_key: String,
 }
 
-/// Verifies NEP-413 signed requests.
 pub struct Nep413Verifier<L, N> {
     config: VerifierConfig,
     lookup: L,
@@ -526,14 +451,10 @@ impl<L: AccessKeyLookup, N: NonceStore> Nep413Verifier<L, N> {
         }
     }
 
-    /// The configuration in force.
     pub fn config(&self) -> &VerifierConfig {
         &self.config
     }
 
-    /// Verify one request. Order: parse, timestamp window, signature over
-    /// the rebuilt payload, key permission, then nonce consumption, so a
-    /// forged request can never burn a legitimate nonce.
     pub fn verify(
         &self,
         request: &SignedRequest,
@@ -602,10 +523,6 @@ impl<L: AccessKeyLookup, N: NonceStore> Nep413Verifier<L, N> {
     }
 }
 
-/// Parse one page of a `view_access_key_list` RPC `result` object:
-/// `{keys: [{public_key, access_key: {nonce, permission}}], ...}`, with
-/// `permission` either `"FullAccess"` or `{"FunctionCall": {...}}`. The
-/// next cursor is the last key when the page is full.
 pub fn parse_access_key_list(
     result: &serde_json::Value,
     page_limit: u32,
@@ -641,7 +558,6 @@ pub fn parse_access_key_list(
     })
 }
 
-/// Parse a `permission` value.
 pub fn parse_permission(value: &serde_json::Value) -> Option<KeyPermission> {
     if value.as_str() == Some("FullAccess") {
         return Some(KeyPermission::FullAccess);

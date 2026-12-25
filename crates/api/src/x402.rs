@@ -1,38 +1,3 @@
-//! x402 v2 transport over the deposit-intent ledger, plus facilitator
-//! endpoints for the NEAR client-submitted payment-proof method.
-//!
-//! Pinned specification: x402 v2 (`specs/x402-specification-v2.md` at
-//! x402-foundation/x402 commit e187dda1ef, `specs/transports-v2/http.md`
-//! at the same commit, the `exact` scheme families in
-//! `specs/schemes/exact/scheme_exact.md` at 8228bd6d83, and the NEAR
-//! binding `scheme_exact_near.md` at f5dd40efb4). See
-//! docs/protocols/x402-near.md for the profile this module implements.
-//!
-//! Headers (base64-encoded JSON, exactly as the HTTP transport names
-//! them): `PAYMENT-REQUIRED` (server to client, with 402),
-//! `PAYMENT-SIGNATURE` (client to server, a full v2 `PaymentPayload`),
-//! `PAYMENT-RESPONSE` (server to client, a `SettlementResponse`).
-//!
-//! Method: scheme `exact`, `extra.assetTransferMethod = "near-tx-proof"`,
-//! `extra.paymentFlow = "upfront"` (the client-submitted family MUST use
-//! upfront). The flow:
-//!
-//! 1. `POST /v2/scan` without a payment header creates a fresh deposit
-//!    intent and answers 402 with requirements whose `extra.memo` is the
-//!    intent id: a server-issued, single-use nonce the payment carries.
-//! 2. The client pays: a direct `ft_transfer`, or a policy-wallet `pay`,
-//!    to `payTo` with that memo.
-//! 3. The client retries with `PAYMENT-SIGNATURE`, whose `payload` is
-//!    `{network, intent_id, tx_hash, signer_id}`.
-//! 4. The server verifies the receipt tree (aps_near::verify), funds the
-//!    intent through the same idempotent path as the payment-intent
-//!    routes, reserves, scans, settles, and answers 200 with
-//!    `PAYMENT-RESPONSE`.
-//!
-//! There is no second funding path: the deposit uses the idempotency key
-//! `intent:<id>` shared with `POST /payment/intents/{id}/observations`,
-//! and reconciliation is the pure `aps_payment::reconcile`.
-
 // Handlers in this module return a finished HTTP response on both paths
 // (a payment failure carries headers, not just an error body), so the
 // error type is axum's Response. It is built once per request; boxing it
@@ -62,47 +27,26 @@ use crate::payment::{observe_and_fund, FundingResult};
 use crate::scanbridge::ScanOutcome;
 use crate::AppState;
 
-/// The protocol version this module speaks.
 pub const X402_VERSION: u64 = 2;
-/// Server to client, with 402: base64 JSON `PaymentRequired`.
 pub const HEADER_PAYMENT_REQUIRED: &str = "payment-required";
-/// Client to server: base64 JSON `PaymentPayload`.
 pub const HEADER_PAYMENT_SIGNATURE: &str = "payment-signature";
-/// Server to client: base64 JSON `SettlementResponse`.
 pub const HEADER_PAYMENT_RESPONSE: &str = "payment-response";
-/// The scheme: `exact`.
 pub const SCHEME: &str = "exact";
-/// The proposed NEAR client-submitted method (not upstream).
 pub const TRANSFER_METHOD: &str = "near-tx-proof";
-/// Client-submitted methods MUST use the upfront flow.
 pub const PAYMENT_FLOW: &str = "upfront";
-/// The paid resource.
 pub const RESOURCE_PATH: &str = "/v2/scan";
-/// Default validity window of a requirement (and its deposit intent).
 pub const DEFAULT_MAX_TIMEOUT_SECS: u64 = 900;
 
-/// How many scans one funded proof may start. Each failed scan can cost a
-/// billed model call, so retries with the same proof are bounded; after
-/// the limit the payment is kept for an operator refund.
 pub const MAX_SCAN_ATTEMPTS: u32 = 3;
-/// Seconds a client should wait before retrying a pending settlement.
 pub const RETRY_AFTER_SECS: u64 = 3;
-/// Least seconds between two sweeps of expired, unpaid requirements.
 pub const PRUNE_INTERVAL_SECS: u64 = 30;
 
-/// Static x402 configuration of this server.
 #[derive(Debug, Clone)]
 pub struct X402Config {
-    /// CAIP-2-style network id: `near:mainnet`, `near:testnet` or the
-    /// development-only `aps:mock`.
     pub network: String,
-    /// The settlement asset (NEP-141 contract id for NEAR).
     pub asset: String,
-    /// Price of one `scan.v1` call, in atomic units of the asset.
     pub price: Amount,
-    /// Validity window of a requirement, in seconds.
     pub max_timeout_secs: u64,
-    /// Least seconds between two sweeps of expired, unpaid requirements.
     pub prune_interval_secs: u64,
 }
 
@@ -125,11 +69,8 @@ struct IntentRecord {
     account: String,
     amount: Amount,
     pay_to: String,
-    /// When the requirement stops being payable.
     expires_at_unix: u64,
-    /// The proof that funded this intent, once claimed.
     proof: Option<Proof>,
-    /// Scan attempts that ended without a settlement (refunded jobs).
     attempts: u32,
     settled: Option<Settled>,
 }
@@ -137,23 +78,18 @@ struct IntentRecord {
 #[derive(Debug, Default)]
 struct Book {
     intents: HashMap<String, IntentRecord>,
-    /// Consumption keys (`<network>:<tx_hash>`) to their owner tag.
     consumed: HashMap<String, String>,
 }
 
-/// Process-local x402 state: issued requirements, claimed proofs, and
-/// per-intent serialization locks.
 #[derive(Debug)]
 pub struct X402State {
     config: X402Config,
     book: Mutex<Book>,
     locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// Unix time of the last sweep of expired, unpaid requirements.
     last_prune: Mutex<u64>,
 }
 
 impl X402State {
-    /// Build the state for a configuration.
     pub fn new(config: X402Config) -> Self {
         Self {
             config,
@@ -163,7 +99,6 @@ impl X402State {
         }
     }
 
-    /// The configuration in use.
     pub fn config(&self) -> &X402Config {
         &self.config
     }
@@ -181,7 +116,6 @@ impl X402State {
         }
     }
 
-    /// Whether a requirement with this id was issued and is still held.
     fn knows(&self, intent_id: &str) -> bool {
         self.book
             .lock()
@@ -189,7 +123,6 @@ impl X402State {
             .unwrap_or(false)
     }
 
-    /// True at most once per `prune_interval_secs`.
     fn prune_due(&self, now: u64) -> bool {
         match self.last_prune.lock() {
             Ok(mut last) if now >= last.saturating_add(self.config.prune_interval_secs) => {
@@ -200,7 +133,6 @@ impl X402State {
         }
     }
 
-    /// Requirements that expired without a claimed proof.
     fn expired_unpaid(&self, now: u64) -> Vec<String> {
         self.book
             .lock()
@@ -214,7 +146,6 @@ impl X402State {
             .unwrap_or_default()
     }
 
-    /// Drop the records and locks of forgotten requirements.
     fn forget(&self, intent_ids: &[IntentId]) {
         if let Ok(mut book) = self.book.lock() {
             for id in intent_ids {
@@ -229,10 +160,6 @@ impl X402State {
     }
 }
 
-/// Sweep requirements that expired without anyone trying to pay them, so
-/// that unpaid requests hold memory for one validity window at most. The
-/// provider decides what may go: an intent someone presented a
-/// transaction for is kept for the operator.
 async fn prune_expired(state: &AppState, now: u64) {
     let x402 = state.x402();
     if !x402.prune_due(now) {
@@ -263,13 +190,10 @@ fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
-/// Base64 (standard alphabet, padded) of a JSON value.
 pub fn encode_header(value: &Value) -> String {
     base64::engine::general_purpose::STANDARD.encode(value.to_string().as_bytes())
 }
 
-/// Decode a base64 JSON header; accepts the standard and URL-safe
-/// alphabets, padded or not.
 pub fn decode_header(raw: &str) -> Result<Value, String> {
     use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
     let raw = raw.trim();
@@ -287,7 +211,6 @@ fn header_value(value: &Value) -> HeaderValue {
     HeaderValue::from_str(&encode_header(value)).unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 
-/// A `SettlementResponse` (core spec 5.3).
 fn settlement_response(
     success: bool,
     error_reason: Option<&str>,
@@ -309,8 +232,6 @@ fn settlement_response(
     value
 }
 
-/// A failed payment attempt: the standard error body plus a
-/// `PAYMENT-RESPONSE` header carrying the same reason.
 fn payment_failure(
     status: StatusCode,
     reason: &'static str,
@@ -338,8 +259,6 @@ fn payment_failure(
     response
 }
 
-/// Record a refusal (NEAR provider only) and answer with the standard
-/// payment failure. Recording never changes the HTTP outcome.
 fn refuse(
     state: &AppState,
     facts: &DecisionFacts,
@@ -354,8 +273,6 @@ fn refuse(
     )
 }
 
-/// A refusal that also carries the observed receipt (a wrong amount or a
-/// transfer that landed after expiry).
 #[allow(clippy::too_many_arguments)]
 fn refuse_with_settlement(
     state: &AppState,
@@ -379,7 +296,6 @@ fn refuse_with_settlement(
     )
 }
 
-/// Record a still-pending decision and answer `settlement_pending`.
 fn pend(
     state: &AppState,
     facts: &DecisionFacts,
@@ -399,7 +315,6 @@ fn pend(
     )
 }
 
-/// The public facts a `payment.receipt` check carries.
 fn receipt_params(evidence: &aps_near::TransferEvidence) -> Value {
     json!({
         "receipt_id": evidence.receipt_id,
@@ -411,7 +326,6 @@ fn receipt_params(evidence: &aps_near::TransferEvidence) -> Value {
     })
 }
 
-/// One `accepts[]` entry for an issued intent.
 fn requirement(config: &X402Config, intent: &DepositIntent, sku: &str) -> Value {
     json!({
         "scheme": SCHEME,
@@ -445,7 +359,6 @@ fn payment_required(config: &X402Config, intent: &DepositIntent, error: &str, sk
     })
 }
 
-/// The proof carried in `PaymentPayload.payload`.
 #[derive(Debug, Clone)]
 struct ProofPayload {
     accepted: Value,
@@ -459,8 +372,6 @@ fn str_at<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str)
 }
 
-/// Parse a decoded `PaymentPayload`. Shape errors are 400 (malformed),
-/// per the HTTP transport.
 fn parse_payment_payload(payload: &Value, network: &str) -> Result<ProofPayload, Response> {
     let bad = |reason: &'static str, message: &str| {
         payment_failure(StatusCode::BAD_REQUEST, reason, message, network, "")
@@ -509,8 +420,6 @@ fn parse_payment_payload(payload: &Value, network: &str) -> Result<ProofPayload,
     })
 }
 
-/// Check that the accepted requirements are the ones this server
-/// issued for the intent. Returns the failing reason and message.
 fn check_accepted(
     config: &X402Config,
     accepted: &Value,
@@ -572,7 +481,6 @@ fn check_accepted(
     Ok(())
 }
 
-/// `POST /v2/scan`: the paid scan behind HTTP 402.
 pub async fn scan_v2(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
     match scan_v2_inner(&state, &headers, &body).await {
         Ok(response) | Err(response) => response,
@@ -929,9 +837,6 @@ async fn scan_v2_inner(
     .await
 }
 
-/// Reserve, scan and settle for a funded intent; record the response for
-/// idempotent replay, and build the decision record from the real job
-/// outcome (NEAR provider only).
 #[allow(clippy::too_many_arguments)]
 async fn run_paid_scan(
     state: &AppState,
@@ -1199,9 +1104,6 @@ async fn run_paid_scan(
     Ok(paid_response(&body, &payment_response))
 }
 
-/// Refund a job whose scan did not complete and count the attempt; the
-/// funded credit stays in the x402 account for a retry with the same
-/// proof.
 async fn release_job(
     state: &AppState,
     job: &aps_core::JobId,
@@ -1246,7 +1148,6 @@ async fn record_foreign_proof(state: &AppState, intent_id: &IntentId, proof: &Pr
     crate::payment::probe_unlocked(state, intent_id, hint).await;
 }
 
-/// No payment header: create a fresh deposit intent and answer 402.
 async fn issue_requirement(state: &AppState) -> Result<Response, Response> {
     let x402 = state.x402();
     let config = x402.config().clone();
@@ -1307,7 +1208,6 @@ async fn issue_requirement(state: &AppState) -> Result<Response, Response> {
 
 // ----- facilitator endpoints ------------------------------------------------
 
-/// `GET /x402/supported` (core spec 7.3).
 pub async fn supported(State(state): State<AppState>) -> Json<Value> {
     let config = state.x402().config().clone();
     Json(json!({
@@ -1333,8 +1233,6 @@ struct FacilitatorOk {
     memo: String,
 }
 
-/// Validate a facilitator request and verify its proof on chain.
-/// Read-only. The error carries (reason, transaction).
 async fn facilitator_check(
     state: &AppState,
     request: &Value,
@@ -1461,8 +1359,6 @@ fn parse_facilitator_body(body: &[u8]) -> Result<Value, Response> {
     Ok(request)
 }
 
-/// `POST /x402/verify` (core spec 7.1): read-only verification of a
-/// near-tx-proof payment against third-party requirements.
 pub async fn verify(State(state): State<AppState>, body: Bytes) -> Response {
     let request = match parse_facilitator_body(&body) {
         Ok(request) => request,
@@ -1490,10 +1386,6 @@ pub async fn verify(State(state): State<AppState>, body: Bytes) -> Response {
     Json(value).into_response()
 }
 
-/// `POST /x402/settle` (core spec 7.2): for a client-submitted proof,
-/// settle validates the proof and binds it by consuming its key
-/// (`<network>:<tx_hash>`). Of two settles of one proof, exactly one
-/// succeeds.
 pub async fn settle(State(state): State<AppState>, body: Bytes) -> Response {
     let request = match parse_facilitator_body(&body) {
         Ok(request) => request,

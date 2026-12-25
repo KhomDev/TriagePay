@@ -1,9 +1,3 @@
-"""Private ruleset mechanism, exercised with SYNTHETIC private sources only.
-
-No real doctrine is read here: every source is generated in tmp_path
-(outside the repository) from the public sample plus synthetic stand-ins.
-"""
-
 import copy
 import importlib.util
 import json
@@ -25,7 +19,6 @@ STAND_IN = "zz-private-alpha"
 
 @pytest.fixture(autouse=True)
 def private_denylist(tmp_path, monkeypatch):
-    """compile-private requires a real-term denylist (red-team RT-10)."""
     path = tmp_path / "private-denylist.sha256"
     path.write_text("0" * 63 + "1\n", encoding="utf-8")
     monkeypatch.setenv(leakage.PRIVATE_DENYLIST_ENV, str(path))

@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Read-only NEAR preflight for TriagePay.
+import argparse
+import json
+import os
+import sys
+import urllib.request
+
+CLI_DESCRIPTION = """Read-only NEAR preflight for TriagePay.
 
 Checks, without signing or mutating anything: RPC connectivity, the
 wallet account (and its NEAR balance for gas), the access key type, the
@@ -13,12 +19,6 @@ Usage:
 Values default to the NEAR_* environment variables (see .env.example).
 Exit codes: 0 all checks passed, 1 a check failed, 2 RPC unusable.
 """
-
-import argparse
-import json
-import os
-import sys
-import urllib.request
 
 # Native USDC on mainnet: the settlement asset (docs/integrations/near.md).
 # Bridged USDC.e is a legacy token and is not a default anywhere.
@@ -68,7 +68,7 @@ def yocto_to_near(yocto):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--account", default=os.environ.get("NEAR_ACCOUNT_ID", ""))
     parser.add_argument("--public-key", default=os.environ.get("NEAR_PUBLIC_KEY", ""))
     parser.add_argument(

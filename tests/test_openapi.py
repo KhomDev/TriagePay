@@ -1,9 +1,3 @@
-"""OpenAPI conformance: docs/openapi.json must describe exactly the
-routes the axum router serves, with the single error shape everywhere.
-
-Run from the repository root: python -m pytest tests -q
-"""
-
 import json
 import pathlib
 
@@ -34,7 +28,6 @@ ROUTER = pathlib.Path(__file__).resolve().parent.parent / "crates" / "api" / "sr
 
 
 def _router_paths():
-    """Route literals registered in crates/api/src/lib.rs."""
     import re
 
     text = ROUTER.read_text(encoding="utf-8")

@@ -1,5 +1,3 @@
-"""Red-team RT-09: the quantity matchers run in linear time on digit runs."""
-
 import time
 
 from aps_scanner.textmatch import quantified_impact

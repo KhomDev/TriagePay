@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Wait for a USDC deposit to land on the configured NEAR account.
+import argparse
+import json
+import os
+import sys
+import time
+import urllib.request
+
+CLI_DESCRIPTION = """Wait for a USDC deposit to land on the configured NEAR account.
 
 Polls the public fastnear indexer (read-only, no key) until a token whose
 symbol is USDC (or a known USDC contract) appears with a non-zero balance,
@@ -12,13 +19,6 @@ Usage:
 Defaults to NEAR_ACCOUNT_ID from the environment. Exit codes:
 0 deposit found (contract printed), 1 timeout or account error.
 """
-
-import argparse
-import json
-import os
-import sys
-import time
-import urllib.request
 
 KNOWN_USDC_CONTRACTS = (
     "17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1",  # native USDC (settlement asset)
@@ -69,7 +69,7 @@ def is_usdc(entry):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--account", default=os.environ.get("NEAR_ACCOUNT_ID", ""))
     parser.add_argument("--timeout-secs", type=int, default=600)
     args = parser.parse_args()

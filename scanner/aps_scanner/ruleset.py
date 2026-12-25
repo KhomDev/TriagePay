@@ -1,21 +1,3 @@
-"""Ruleset loading and data-driven gate execution (fail closed).
-
-The scanner executes compiled, hash-addressed ruleset artifacts produced
-by aps-knowledge-compiler. Loading validates the artifact; an unknown
-evaluator id, a malformed branch, or a missing gate raises RulesetError
-and the scan refuses to run - never a silent default-pass.
-
-Two artifact schema versions load:
-
-- schema 1 (``rules-v0.synthetic.1``): the nine v1 gates and the six
-  original evaluators; statuses Pass, Fail, NeedsEvidence.
-- schema 2 (``rules-v1.public`` and the off-repo private ruleset): every
-  gate names one public taxonomy category, branches may carry a penalty
-  factor in [0, 1], the Held status is allowed, and the Stage A
-  structured evaluators are available. Their parameters are validated at
-  load time.
-"""
-
 import hashlib
 import json
 import os
@@ -89,7 +71,7 @@ V2_STATUSES = V1_STATUSES + ("Held",)
 
 
 class RulesetError(ValueError):
-    """The ruleset is invalid or references an unknown evaluator."""
+    pass
 
 
 def _rulesets_dir() -> Path:
@@ -105,7 +87,6 @@ def _canonical(value) -> str:
 
 
 def payload_hash(ruleset) -> str:
-    """The sha256 of the canonical gates payload."""
     return hashlib.sha256(_canonical(ruleset["gates"]).encode("utf-8")).hexdigest()
 
 
@@ -201,7 +182,6 @@ def _validate_condition(condition, path, schema_version=1):
 
 
 def load_ruleset(path=None):
-    """Load and validate a ruleset artifact (default: the bundled one)."""
     ruleset_path = Path(path) if path else _default_ruleset_path()
     try:
         artifact = json.loads(ruleset_path.read_text(encoding="utf-8"))
@@ -211,7 +191,6 @@ def load_ruleset(path=None):
 
 
 def load_bundled_ruleset(ruleset_id):
-    """Load a committed ruleset by id (fail closed on unknown ids)."""
     filename = BUNDLED_RULESETS.get(ruleset_id)
     if filename is None:
         raise RulesetError("unknown bundled ruleset id")
@@ -226,7 +205,6 @@ _V2_CACHE = {}
 
 
 def default_ruleset():
-    """The bundled default ruleset, loaded once and cached."""
     global _DEFAULT
     if _DEFAULT is None:
         _DEFAULT = load_ruleset()
@@ -234,9 +212,6 @@ def default_ruleset():
 
 
 def default_v2_ruleset(environ=None):
-    """The v2 ruleset: APS_RULESET_V2_PATH when set (for example the
-    off-repo private ruleset on the hosted service), else rules-v1.public.
-    Either way it must be a schema 2 artifact."""
     environ = os.environ if environ is None else environ
     override = environ.get(V2_RULESET_PATH_ENV, "").strip()
     key = override or V2_RULESET_VERSION
@@ -267,7 +242,6 @@ def _combined_text(envelope: NormalizedEnvelope, condition) -> str:
 
 
 def _lines(envelope, fields) -> str:
-    """Join fields with newlines so sentences never run across fields."""
     return "\n".join(_field_text(envelope, field) for field in fields)
 
 
@@ -344,7 +318,6 @@ def _evaluate_leaf(condition, envelope: NormalizedEnvelope) -> bool:
 
 
 def evaluate_condition(condition, envelope: NormalizedEnvelope) -> bool:
-    """Evaluate one condition node against a normalized envelope."""
     if "any_of" in condition:
         return any(evaluate_condition(child, envelope) for child in condition["any_of"])
     if "all_of" in condition:
@@ -354,16 +327,10 @@ def evaluate_condition(condition, envelope: NormalizedEnvelope) -> bool:
 
 
 def evaluate_gate(record, envelope: NormalizedEnvelope):
-    """Execute one gate record: first matching branch wins.
-
-    Returns (status, reason) as raw strings; the gates module wraps them
-    in the typed GateResult (kept separate to avoid an import cycle).
-    """
     return evaluate_gate_branch(record, envelope)[:2]
 
 
 def evaluate_gate_branch(record, envelope: NormalizedEnvelope):
-    """Like evaluate_gate, plus the matched branch's penalty (default 1.0)."""
     for branch in record["branches"]:
         if all(evaluate_condition(condition, envelope) for condition in branch.get("when", [])):
             return branch["status"], branch["reason"], float(branch.get("penalty", 1.0))

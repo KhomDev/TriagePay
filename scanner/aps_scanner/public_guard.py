@@ -1,15 +1,3 @@
-"""Leakage guard for the public v2 report.
-
-The scanner stays dependency-free: the shared leakage checker is the
-knowledge compiler's stdlib-only module, loaded by path from the
-repository layout (or from APS_LEAKAGE_MODULE). If it cannot be loaded the
-guard is unavailable and the v2 report is refused (fail closed).
-
-Only free-text fields are scanned (gate reasons, the model's public
-rationale, model id, ids). Hash fields are never passed in: a 64-hex
-digest looks like an implicit account id to the structural patterns.
-"""
-
 import importlib.util
 import os
 import pathlib
@@ -18,7 +6,7 @@ LEAKAGE_MODULE_ENV = "APS_LEAKAGE_MODULE"
 
 
 class PublicGuardError(RuntimeError):
-    """The guard is unavailable or a non-withholdable field leaked."""
+    pass
 
 
 def _default_module_path() -> pathlib.Path:
@@ -47,7 +35,6 @@ def _leakage():
 
 
 def leakage_classes(text: str, digests=None) -> list:
-    """Pattern classes in the text (empty list when clean)."""
     module = _leakage()
     try:
         return module.scan_public_text(text or "", digests)

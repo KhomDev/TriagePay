@@ -1,5 +1,3 @@
-"""Combiner: exhaustive 4x4 table, thresholds, and the never-upgrade property."""
-
 import itertools
 
 import pytest

@@ -1,18 +1,3 @@
-"""Text primitives behind the Stage A evaluators (stdlib only, deterministic).
-
-Every function takes plain strings and returns a bool, so the ruleset
-module can wire them to envelope fields and the unit tests can exercise
-them directly. The lexicons (phrases, terms, markers) live in the compiled
-ruleset, not here: this module only knows HOW to match, never WHAT the
-doctrine says.
-
-Negation model: a phrase occurrence is negated when one of the
-``NEGATORS`` appears within ``window`` tokens before it inside the same
-clause. Clauses end at sentence punctuation and at contrastive
-conjunctions ("but", "however", ...), so "no admin is needed, but the
-owner must sign" negates "admin" and leaves "owner must" affirmed.
-"""
-
 import re
 
 NEGATORS = frozenset(
@@ -47,17 +32,14 @@ _SENTENCE_SPLIT = re.compile(r"(?<![0-9a-z])[.!?;]+|[.!?;]+(?![0-9a-z])|\n+")
 
 
 def prepare(text: str) -> str:
-    """Lowercase and fold typographic apostrophes."""
     return (text or "").translate(_APOSTROPHES).lower()
 
 
 def tokens(text: str) -> list:
-    """Lowercase word tokens ("doesn't" stays one token)."""
     return _TOKEN_PATTERN.findall(prepare(text))
 
 
 def sentences(text: str) -> list:
-    """Split text into sentences (no empty items)."""
     return [part.strip() for part in _SENTENCE_SPLIT.split(prepare(text)) if part.strip()]
 
 
@@ -66,7 +48,6 @@ def _is_negator(token: str) -> bool:
 
 
 def _clauses(sentence_tokens: list) -> list:
-    """Split one sentence's tokens at contrastive conjunctions."""
     clauses, current = [], []
     for token in sentence_tokens:
         if token in CLAUSE_BREAK_WORDS:
@@ -81,7 +62,6 @@ def _clauses(sentence_tokens: list) -> list:
 
 
 def _find(sequence: list, needle: list) -> list:
-    """Start indexes of every occurrence of needle in sequence."""
     size = len(needle)
     if not size:
         return []
@@ -89,7 +69,6 @@ def _find(sequence: list, needle: list) -> list:
 
 
 def _occurrences(text: str, phrase: str, window: int):
-    """Yield (clause_tokens, start_index, negated) for each phrase occurrence."""
     needle = tokens(phrase)
     for sentence in sentences(text):
         for clause in _clauses(tokens(sentence)):
@@ -99,7 +78,6 @@ def _occurrences(text: str, phrase: str, window: int):
 
 
 def phrase_affirmed(text: str, phrase: str, window: int = DEFAULT_NEGATION_WINDOW) -> bool:
-    """True when the phrase occurs at least once without a preceding negator."""
     return any(not negated for _clause, _start, negated in _occurrences(text, phrase, window))
 
 
@@ -116,15 +94,6 @@ def privilege_required(
     escape_phrases,
     window: int = DEFAULT_NEGATION_WINDOW,
 ) -> bool:
-    """Precondition-privilege classification.
-
-    Privileged when a role term is affirmed in the attacker-capability text
-    (bare role words: the field describes the attacker) or a requirement
-    phrase is affirmed in the wider context (preconditions, hypothesis),
-    AND no permissionless escape is affirmed. Negation applies to both
-    sides: "no admin role is needed" is not privileged, and "not
-    permissionless" is not an escape.
-    """
     privileged = any_phrase_affirmed(
         capability_text, capability_terms, window
     ) or any_phrase_affirmed(context_text, context_phrases, window)
@@ -161,11 +130,6 @@ def quantified_impact(
     window: int = 12,
     negation_window: int = DEFAULT_NEGATION_WINDOW,
 ) -> bool:
-    """True when an amount, percentage or token quantity is bound to an
-    affirmed impact verb: both in the same sentence, within ``window``
-    tokens of each other. An affirmed absolute phrase ("all deposits")
-    in a sentence with an affirmed impact verb also counts.
-    """
     unit_pattern = _unit_quantity_pattern(unit_terms) if unit_terms else None
     for sentence in sentences(text):
         impact_positions = []
@@ -190,7 +154,6 @@ def quantified_impact(
 
 
 def _clause_offset(sentence: str, clause: list) -> int:
-    """Token offset of a clause inside its sentence (first exact match)."""
     sentence_tokens = tokens(sentence)
     starts = _find(sentence_tokens, clause)
     return starts[0] if starts else 0
@@ -220,12 +183,6 @@ def concession_present(
     rebuttal_markers=DEFAULT_REBUTTAL_MARKERS,
     window: int = DEFAULT_NEGATION_WINDOW,
 ) -> bool:
-    """Self-undermining admission detection.
-
-    True when a concession phrase is affirmed in a sentence that carries no
-    rebuttal marker: "Note that no funds are lost" concedes; "The sponsor
-    claims no funds are lost, but the PoC drains 10 ETH" does not.
-    """
     for sentence in sentences(text):
         if not any(phrase_affirmed(sentence, phrase, window) for phrase in phrases):
             continue
@@ -287,12 +244,10 @@ STOPWORDS = frozenset(
 
 
 def significant_tokens(text: str) -> set:
-    """Distinct lowercase tokens of 3+ characters that are not stopwords."""
     return {t for t in tokens(text) if len(t) >= 3 and t not in STOPWORDS and not t.isdigit()}
 
 
 def _rules_segments(rules: str) -> list:
-    """Split program rules into lines (multi-line text) or sentences."""
     text = prepare(rules)
     if "\n" in text.strip():
         return [line.strip() for line in text.split("\n")]
@@ -304,13 +259,6 @@ def _is_header(line: str) -> bool:
 
 
 def rules_sections(rules: str, section_markers) -> list:
-    """The parts of the program rules introduced by one of the markers.
-
-    A segment containing an affirmed marker opens a section; on multi-line
-    rules the section continues through following lines until a blank line
-    or a new header line that carries no marker. Single-line rules are split
-    into sentences, and each marked sentence is its own section.
-    """
     if "\n" not in prepare(rules).strip():
         return [
             segment
@@ -338,8 +286,6 @@ def rules_sections(rules: str, section_markers) -> list:
 
 
 def rules_section_match(rules: str, section_markers, match_text: str, min_overlap: int) -> bool:
-    """Scope cross-check: True when a marked section of the program rules
-    shares at least ``min_overlap`` significant tokens with match_text."""
     if not rules or not match_text or min_overlap < 1:
         return False
     wanted = significant_tokens(match_text)
@@ -369,7 +315,6 @@ VALID_HEX_LENGTHS = (40, 64)
 
 
 def _low_entropy(hex_digits: str) -> bool:
-    """Obvious fabrications: few distinct digits or a counting run."""
     if len(set(hex_digits)) <= 3:
         return True
     doubled = _SEQUENTIAL * 2
@@ -391,12 +336,6 @@ def hex_refs(text: str) -> list:
 
 
 def evidence_placeholder(text: str) -> bool:
-    """True when the text carries a malformed or fabricated-looking reference.
-
-    Malformed: an 0x hex run whose length is neither an address (40) nor a
-    hash (64). Fabricated-looking: a well-sized run with obvious low
-    entropy, or a placeholder marker ("0x...", "<address>", "TBD").
-    """
     lowered = prepare(text)
     if _PLACEHOLDER_MARKERS.search(lowered):
         return True
@@ -407,11 +346,6 @@ def evidence_placeholder(text: str) -> bool:
 
 
 def evidence_onchain_ref(text: str) -> bool:
-    """True when the text carries at least one well-formed on-chain reference:
-    a 40-hex address or 64-hex hash, a 43-44 character base58 transaction
-    hash, or an explorer URL naming a tx, address, account or block.
-    Format-level only: nothing here proves the reference exists on chain.
-    """
     raw = text or ""
     lowered = prepare(raw)
     for digits in _HEX_REF.findall(lowered):
@@ -423,8 +357,6 @@ def evidence_onchain_ref(text: str) -> bool:
 
 
 def pinned_source(source_ref) -> bool:
-    """True when source_ref is a well-formed https repository URL plus a
-    7-40 hex commit that is not an obvious fabrication."""
     if not isinstance(source_ref, dict):
         return False
     repo_url = prepare(source_ref.get("repo_url", "")).strip()

@@ -1,26 +1,8 @@
-//! Deterministic JSON canonicalization.
-//!
-//! The bytes an ed25519 signature covers are a canonical JSON rendering:
-//!
-//! - object keys sorted by Unicode code point (Rust's `str` ordering),
-//! - no insignificant whitespace,
-//! - strings escaped exactly as `serde_json` escapes them,
-//! - integers only. A floating-point number is rejected, because two JSON
-//!   encoders can disagree on the shortest round-trip form of one `f64`
-//!   and because this profile never needs one: money is an integer atomic
-//!   amount, a timestamp is an integer, a count is an integer.
-//!
-//! Two different parse trees that describe the same record render to the
-//! same bytes, so a third party can re-canonicalize a record it received
-//! and compare (or verify) without depending on key order or whitespace.
-
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-/// A value that cannot be canonicalized under this profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CanonicalError {
-    /// A floating-point number appears anywhere in the tree.
     Float,
 }
 
@@ -36,19 +18,16 @@ impl std::fmt::Display for CanonicalError {
 
 impl std::error::Error for CanonicalError {}
 
-/// SHA-256 of `bytes`, lowercase hex.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     crate::hex::encode(Sha256::digest(bytes).as_slice())
 }
 
-/// Canonical JSON bytes of a value.
 pub fn canonical_bytes(value: &Value) -> Result<Vec<u8>, CanonicalError> {
     let mut out = String::new();
     write_value(&mut out, value)?;
     Ok(out.into_bytes())
 }
 
-/// SHA-256 of the canonical JSON bytes of a value, lowercase hex.
 pub fn digest(value: &Value) -> Result<String, CanonicalError> {
     Ok(sha256_hex(&canonical_bytes(value)?))
 }

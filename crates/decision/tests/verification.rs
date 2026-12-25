@@ -1,5 +1,3 @@
-//! End-to-end checks for the v1 record and its verifier.
-
 use aps_decision::{
     canonical, Check, CheckResult, Decision, DecisionRecord, DecisionSigner, EvidenceRef,
     Execution, Issuer, JobSettlement, JobState, Lifecycle, LifecycleState, Payment,
@@ -412,7 +410,6 @@ fn a_receipt_commitment_mismatch_is_inconsistent() {
         .any(|problem| problem.contains("receipt_sha256")));
 }
 
-/// Mutating any signed leaf must never leave the record verifiable.
 #[test]
 fn every_signed_leaf_is_covered_by_the_signature() {
     let (signer, value) = signed(&authorized_record());

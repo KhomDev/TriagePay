@@ -1,9 +1,3 @@
-"""Stage A golden decisions over synthetic v2 envelopes (rules-v1.public).
-
-Every public taxonomy category is hit by at least one case; the clean
-baseline proves the gates also pass.
-"""
-
 import pytest
 
 from aps_scanner.envelope_v2 import FindingEnvelopeV2, from_benchmark_row

@@ -1,5 +1,3 @@
-//! Property checks for canonicalization and the verifier's input handling.
-
 use aps_decision::{
     canonical, verify_record_bytes, Check, CheckResult, Decision, DecisionRecord, DecisionSigner,
     Execution, Issuer, JobSettlement, JobState, Lifecycle, LifecycleState, Payment,

@@ -1,14 +1,3 @@
-"""Parity: ui/assets/verdict.js must compute the scanner's content_hash.
-
-The browser recomputes content_hash from a raw envelope by mirroring the
-Python normalization. This test feeds the same envelopes, including
-Unicode edge cases, to both implementations and requires identical
-hashes. It runs the JavaScript with Node when Node is installed and is
-skipped otherwise (the static UI checks still run).
-
-The source is ASCII only; non-ASCII test characters are built with chr().
-"""
-
 import json
 import pathlib
 import shutil

@@ -1,19 +1,3 @@
-"""The Stage B judge: prompt, model call, strict validation, one retry, cache.
-
-``judge(request, backend=..., model_id=...)`` returns the dict contract the
-scanner's engine_v2 re-validates:
-
-- ok: bountiable_probability, severity_call, taxonomy_hits,
-  missing_evidence, public_rationale, response_digest, model_id,
-  prompt_hash;
-- fail_closed: failure in {timeout, transport_error, schema_violation},
-  plus model_id and prompt_hash.
-
-A schema violation gets exactly one retry; a second violation fails
-closed. Timeouts and transport errors fail closed without a retry. The
-combiner maps every fail-closed result to needs_evidence.
-"""
-
 import hashlib
 import os
 
@@ -79,8 +63,6 @@ def judge(request: dict, *, backend, model_id: str = config.DEFAULT_MODEL_ID, ca
 
 
 def make_judge(backend, *, model_id: str = config.DEFAULT_MODEL_ID, cache=None):
-    """A one-argument judge callable for aps_scanner.engine_v2.triage."""
-
     def bound(request):
         return judge(request, backend=backend, model_id=model_id, cache=cache)
 
@@ -100,15 +82,6 @@ def _budget(environ):
 
 
 def judge_from_env(environ=None):
-    """The configured judge, or None when no model is configured.
-
-    - APS_LIVE_MODEL=1 and NEARAI_API_KEY set: live calls (key from the
-      environment, never logged);
-    - else APS_TRIAGE_CASSETTES set: replay-only from that directory;
-    - else None (the caller treats Stage B as unavailable).
-
-    APS_TRIAGE_CACHE_DIR, when set, enables the on-disk response cache.
-    """
     environ = os.environ if environ is None else environ
     model_id = config.model_id(environ)
     cache_dir = environ.get(config.CACHE_DIR_ENV, "").strip()

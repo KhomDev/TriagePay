@@ -1,5 +1,3 @@
-"""Output schema validation and the delimited, hashed prompt template."""
-
 import json
 import re
 

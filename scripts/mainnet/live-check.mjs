@@ -316,7 +316,6 @@ function printProblems(title, problems) {
   return 1;
 }
 
-/** Falsara on NEAR: the gateway is up, on mainnet, with its core and pinned gates. */
 export function checkFalsara(spec, health, pricing) {
   const problems = [];
   const body = health && health.body;

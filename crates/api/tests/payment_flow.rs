@@ -1,10 +1,3 @@
-//! Payment-intent flow: credit funds only from provider observations.
-//!
-//! These tests prove the anti-spoofing contract end to end: an intent
-//! plus polling can fund an account, but only through a provider-observed
-//! confirmation that reconciles exactly. Mismatched payments, unconfirmed
-//! intents, and replays never move credit.
-
 use aps_api::{router, AppState};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};

@@ -1,11 +1,3 @@
-"""The public triage taxonomy: the only category ids a report may carry.
-
-This list is the public contract (docs/engine/taxonomy.md). Every gate of
-a v2 ruleset, public or private, maps onto exactly one of these ids, and
-the Stage B model may only name ids from this list. Order is the display
-order in reports.
-"""
-
 PUBLIC_CATEGORIES = (
     "privileged-actor-required",
     "no-quantified-impact",
@@ -48,5 +40,4 @@ def is_public_category(value) -> bool:
 
 
 def ordered(categories) -> list:
-    """Distinct public categories in display order (unknown ids dropped)."""
     return sorted({c for c in categories if is_public_category(c)}, key=_ORDER.__getitem__)

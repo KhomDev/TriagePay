@@ -1,10 +1,3 @@
-//! A tiny deterministic JSON-RPC stub server for offline adapter tests.
-//!
-//! Listens on an ephemeral loopback port, answers every JSON-RPC POST by
-//! dispatching to a canned handler, records each request for assertions,
-//! and closes the connection after each response. No network access
-//! beyond loopback; no dependencies outside the standard library.
-
 // Each integration-test crate uses a different subset of these helpers.
 #![allow(dead_code)]
 
@@ -15,19 +8,14 @@ use std::thread;
 
 use serde_json::{json, Value};
 
-/// A canned-response handler: receives the full JSON-RPC request and
-/// returns either the result object or a JSON-RPC error object.
 pub type Handler = Arc<dyn Fn(&Value) -> Result<Value, Value> + Send + Sync>;
 
-/// A running stub server.
 pub struct StubRpc {
-    /// The endpoint URL, for example http://127.0.0.1:39471
     pub url: String,
     requests: Arc<Mutex<Vec<Value>>>,
 }
 
 impl StubRpc {
-    /// Start a stub server with the given handler.
     pub fn start(handler: Handler) -> StubRpc {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
         let port = listener.local_addr().expect("local addr").port();
@@ -47,7 +35,6 @@ impl StubRpc {
         }
     }
 
-    /// Every JSON-RPC request body the server has received, in order.
     pub fn requests(&self) -> Vec<Value> {
         self.requests.lock().map(|r| r.clone()).unwrap_or_default()
     }
@@ -111,7 +98,6 @@ fn find_header_end(buffer: &[u8]) -> Option<usize> {
     buffer.windows(4).position(|window| window == b"\r\n\r\n")
 }
 
-/// The JSON-RPC error a NEAR node returns for an unknown transaction.
 pub fn tx_not_found_error() -> Value {
     json!({
         "code": -32000,
@@ -120,7 +106,6 @@ pub fn tx_not_found_error() -> Value {
     })
 }
 
-/// The JSON-RPC error a nearcore 2.13 node returns for `tx_status`.
 pub fn method_not_found_error(method: &str) -> Value {
     json!({
         "name": "REQUEST_VALIDATION_ERROR",
@@ -131,8 +116,6 @@ pub fn method_not_found_error(method: &str) -> Value {
     })
 }
 
-/// The JSON-RPC error a node returns when it gives up waiting for FINAL
-/// (or no longer holds the transaction).
 pub fn timeout_error() -> Value {
     json!({
         "name": "HANDLER_ERROR",
@@ -143,15 +126,10 @@ pub fn timeout_error() -> Value {
     })
 }
 
-/// True for the transaction-status methods the adapter may call.
 pub fn is_tx_status_method(method: &str) -> bool {
     matches!(method, "tx_status" | "EXPERIMENTAL_tx_status" | "tx")
 }
 
-/// A finalized, successful ft_transfer outcome for the stub server, in
-/// the EXPERIMENTAL_tx_status shape: the token receipt (executor = the
-/// asset contract) carries the nep141 event, and its body carries the
-/// ft_transfer action with the given attached deposit.
 #[allow(clippy::too_many_arguments)]
 pub fn successful_ft_transfer_tx(
     tx_hash: &str,
@@ -183,7 +161,6 @@ pub fn successful_ft_transfer_tx(
     )
 }
 
-/// A NEP-297 nep141 ft_transfer log line.
 pub fn nep141_event(old_owner: &str, new_owner: &str, amount: &str, memo: &str) -> String {
     let event = json!({
         "standard": "nep141",
@@ -199,8 +176,6 @@ pub fn nep141_event(old_owner: &str, new_owner: &str, amount: &str, memo: &str) 
     format!("EVENT_JSON:{event}")
 }
 
-/// A direct transaction from `signer` to `receiver` whose single receipt
-/// executes on `receiver` with the given status and logs.
 pub fn transfer_outcome(
     tx_hash: &str,
     signer: &str,
@@ -253,7 +228,6 @@ pub fn transfer_outcome(
     })
 }
 
-/// A finalized, failed transaction outcome.
 pub fn failed_tx(tx_hash: &str, signer: &str, receiver: &str) -> Value {
     transfer_outcome(
         tx_hash,
@@ -265,8 +239,6 @@ pub fn failed_tx(tx_hash: &str, signer: &str, receiver: &str) -> Value {
     )
 }
 
-/// Load a recorded fixture's `response.result`, replacing the synthetic
-/// placeholder memo with a real intent id when one is given.
 pub fn fixture_result(raw: &str, memo: Option<&str>) -> Value {
     let text = match memo {
         Some(memo) => raw.replace("aps2_fixture_00001", memo),

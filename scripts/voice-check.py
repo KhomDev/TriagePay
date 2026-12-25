@@ -1,27 +1,4 @@
 #!/usr/bin/env python3
-"""Voice gate: tracked Markdown must not use first-person plural pronouns.
-
-The project has one independent developer, so public text uses first person
-singular or neutral voice. This check fails on whole-word first-person
-plural pronouns (and their contractions) in every git-tracked *.md file.
-
-Not checked (they are not prose in the project's voice):
-- fenced code blocks (``` or ~~~) and inline code spans;
-- URLs and Markdown link targets;
-- the all-caps token US (a country or region, as in "US-East"), and any
-  pronoun-shaped token glued into an identifier by -, _, . or / (as in
-  "us-east-1"). Tokens such as USDC never match a whole-word pattern.
-
-Exemption: a line carrying the marker <!-- voice-ok --> is skipped. Use it
-only for verbatim quotations of third parties.
-
-Usage (stdlib only, run from anywhere inside the repository):
-    python scripts/voice-check.py            # check the tracked tree
-    python scripts/voice-check.py FILE...    # check specific files
-    python scripts/voice-check.py --self-test
-Exit codes: 0 clean, 1 violations found, 2 usage or git error.
-"""
-
 import pathlib
 import re
 import subprocess
@@ -49,7 +26,6 @@ URL_PATTERN = re.compile(r"\]\([^)]*\)|<https?://[^>]*>|https?://\S+")
 
 
 def violations_in_text(text):
-    """Return (line_number, token) pairs for each plural first-person token."""
     found = []
     in_fence = False
     fence = ""

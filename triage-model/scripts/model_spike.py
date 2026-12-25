@@ -1,20 +1,3 @@
-"""Model-selection spike: schema compliance, latency, tokens and cost per call.
-
-Runs the Stage B judge live over benchmark-shaped rows ``{id, title,
-hypothesis}`` for each candidate model and writes an aggregate JSON
-summary. Measurements come from the API's own usage fields; cost is
-usage times the catalogue price passed on the command line. The run stops
-before the cumulative cost reaches the cap.
-
-    APS_LIVE_MODEL=1 NEARAI_API_KEY=... python scripts/model_spike.py \
-        --input rows.jsonl --out summary.json --cap-usd 2.0 \
-        --model deepseek-ai/DeepSeek-V4.1-Flash-1017=0.30/1.20
-
-Rows must come from the benchmark's PUBLIC split (or be synthetic); the
-summary records row ids and verdicts, never row text. Keep inputs and
-outputs outside the repository.
-"""
-
 import argparse
 import json
 import os
@@ -48,8 +31,6 @@ class SpendCapReached(RuntimeError):
 
 
 class MeasuringBackend:
-    """Wraps a backend; records latency, usage, cost and first-reply validity."""
-
     def __init__(self, inner, price_in, price_out, ledger):
         self.inner = inner
         self.price_in = price_in

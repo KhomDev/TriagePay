@@ -1,16 +1,8 @@
-//! Journal event bodies.
-//!
-//! Bodies are serialized once with serde_json and stored verbatim; the
-//! hash chain covers the stored bytes, so no re-canonicalization is ever
-//! needed. Money crosses the journal as decimal strings of atomic units.
-
 use serde::{Deserialize, Serialize};
 
-/// One journaled mutation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LedgerEvent {
-    /// Credit deposited into an account (creates it on first deposit).
     Deposit {
         caller: String,
         account: String,
@@ -18,7 +10,6 @@ pub enum LedgerEvent {
         amount: u128,
         idempotency_key: String,
     },
-    /// Credit reserved for a job. `job_id` is the id the core assigned.
     Reserve {
         caller: String,
         account: String,
@@ -28,22 +19,23 @@ pub enum LedgerEvent {
         idempotency_key: String,
         job_id: String,
     },
-    /// A job moved from reserved to running.
-    Start { job_id: String },
-    /// A running job settled against a report hash (64 hex characters).
-    Settle { job_id: String, report_hash: String },
-    /// A reserved or running job refunded.
-    Refund { job_id: String, reason: String },
-    /// A payment intent changed state. Ledger balances are unaffected;
-    /// the funding deposit is its own `Deposit` event.
+    Start {
+        job_id: String,
+    },
+    Settle {
+        job_id: String,
+        report_hash: String,
+    },
+    Refund {
+        job_id: String,
+        reason: String,
+    },
     IntentState {
         intent_id: String,
         account: String,
         state: String,
         detail: Option<String>,
     },
-    /// An API-level idempotency record: the response the API returned for
-    /// a request, keyed by caller, scope and client key.
     IdempotencyRecord {
         caller: String,
         scope: String,
@@ -54,7 +46,6 @@ pub enum LedgerEvent {
 }
 
 impl LedgerEvent {
-    /// Stable kind label stored beside the body and covered by the hash.
     pub fn kind(&self) -> &'static str {
         match self {
             LedgerEvent::Deposit { .. } => "deposit",
@@ -67,13 +58,11 @@ impl LedgerEvent {
         }
     }
 
-    /// Serialize the body for storage.
     pub fn to_body(&self) -> Result<String, crate::StoreError> {
         serde_json::to_string(self)
             .map_err(|err| crate::StoreError::Validation(format!("cannot encode event: {err}")))
     }
 
-    /// Decode a stored body and check it against its stored kind label.
     pub fn from_body(seq: u64, kind: &str, body: &str) -> Result<Self, crate::StoreError> {
         let event: LedgerEvent =
             serde_json::from_str(body).map_err(|err| crate::StoreError::Corrupt {
@@ -90,7 +79,6 @@ impl LedgerEvent {
     }
 }
 
-/// u128 atomic units as a decimal string.
 pub(crate) mod atomic {
     use serde::{Deserialize, Deserializer, Serializer};
 

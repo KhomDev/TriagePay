@@ -1,12 +1,3 @@
-//! End-to-end verification tests for the NEAR provider against a
-//! deterministic stub JSON-RPC server (offline; loopback only).
-//!
-//! These tests exercise the full observation path: hint submitted, tx
-//! fetched, facts re-verified, observation produced, reconciliation
-//! deciding funding - the same code path the HTTP API uses. Canned
-//! outcomes are built AFTER the intent exists, so the ft_transfer memo
-//! always carries the real intent id, exactly as a payer's wallet would.
-
 mod common;
 
 use std::sync::{Arc, Mutex};
@@ -42,8 +33,6 @@ fn intent_request(amount: u128) -> CreateIntent {
     }
 }
 
-/// The canned outcome cell: the handler serves the stored outcome for tx
-/// requests, or a not-found error while the cell is empty.
 type Cell = Arc<Mutex<Option<Value>>>;
 
 fn start_stub() -> (StubRpc, Cell) {
@@ -419,8 +408,6 @@ fn batched_transaction_with_the_matching_transfer_funds() {
     );
 }
 
-/// A stub that answers tx_status with METHOD_NOT_FOUND (nearcore 2.13)
-/// and serves the outcome only on EXPERIMENTAL_tx_status.
 fn start_legacy_stub() -> (StubRpc, Cell) {
     let cell: Cell = Arc::new(Mutex::new(None));
     let handler_cell = Arc::clone(&cell);

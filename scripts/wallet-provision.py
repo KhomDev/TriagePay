@@ -1,5 +1,16 @@
 #!/usr/bin/env python3
-"""Provisioning plan for the policy wallet (docs/contracts/mainnet-deployment-plan.md).
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import urllib.request
+
+CLI_DESCRIPTION = """Provisioning plan for the policy wallet (docs/contracts/mainnet-deployment-plan.md).
 
 By default this prints the exact owner-signed provisioning plan for mainnet:
 accounts, wasm hash and size, storage stake (size x storage_amount_per_byte),
@@ -24,17 +35,6 @@ Usage (stdlib only, run from anywhere inside the repository):
 Exit codes: 0 plan printed or run finished, 1 run failed, 2 usage error or
 refused, 3 the testnet faucet refused (see wallet-e2e.mjs).
 """
-
-import argparse
-import hashlib
-import json
-import os
-import pathlib
-import re
-import shutil
-import subprocess
-import sys
-import urllib.request
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_WASM = REPO_ROOT / "contracts" / "target" / "near" / "policy_wallet" / "policy_wallet.wasm"
@@ -77,7 +77,6 @@ NETWORKS = {
 
 
 def near(yocto):
-    """Format yoctoNEAR as a decimal NEAR string without floats."""
     whole, frac = divmod(int(yocto), YOCTO_PER_NEAR)
     text = f"{frac:024d}".rstrip("0")
     return f"{whole}.{text}" if text else str(whole)
@@ -335,7 +334,7 @@ def render(plan):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION.splitlines()[0])
     parser.add_argument("--network", choices=sorted(NETWORKS), default="mainnet")
     parser.add_argument(
         "--execute", action="store_true", help="testnet only: run the end-to-end sequence"

@@ -1,11 +1,3 @@
-"""Compile knowledge sources into a versioned, opaque ruleset artifact.
-
-Deterministic by construction: the artifact carries created_unix = 0 by
-default (overridable for provenance-dated releases), and every field is
-serialized canonically (sorted keys, tight separators, ensure_ascii), so
-the same sources always produce a byte-identical artifact.
-"""
-
 import hashlib
 import json
 import pathlib
@@ -16,7 +8,6 @@ ARTIFACT_SCHEMA_VERSION = 1
 
 
 def canonical(value) -> str:
-    """The canonical JSON serialization used for all hashing."""
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
@@ -27,11 +18,6 @@ def sha256_hex(data) -> str:
 
 
 def _load_sources(source_dir: pathlib.Path):
-    """Load and order the source documents in a directory.
-
-    A manifest.json ({"sources": [...], "precedence": [...]}) orders the
-    sources; without one, files are read in sorted name order.
-    """
     if not source_dir.is_dir():
         raise schema.SchemaError(f"source directory does not exist: {source_dir}")
     files = sorted(p for p in source_dir.glob("*.json") if p.name != "manifest.json")
@@ -68,8 +54,6 @@ def _load_sources(source_dir: pathlib.Path):
 
 
 def _merge_gates(sources):
-    """Merge gates across sources by precedence; identical duplicates
-    dedupe, conflicts fail closed."""
     merged = {}
     for label, _path, document in sources:
         for gate in document["gates"]:
@@ -107,7 +91,6 @@ def _merge_migrations(sources):
 
 
 def _sources_schema_version(sources):
-    """Every source in one compile must declare the same schema version."""
     versions = {schema.source_schema_version(document) for _label, _path, document in sources}
     if len(versions) != 1:
         raise schema.SchemaError("all sources in one compile must share one schema_version")
@@ -115,7 +98,6 @@ def _sources_schema_version(sources):
 
 
 def compile_ruleset(source_dir, ruleset_id, version, timestamp=0):
-    """Compile a source directory into the artifact dict (validated)."""
     sources = _load_sources(pathlib.Path(source_dir))
     schema_version = _sources_schema_version(sources)
     gates = _merge_gates(sources)
@@ -160,11 +142,6 @@ def compile_ruleset(source_dir, ruleset_id, version, timestamp=0):
 
 
 def write_artifact(artifact, out_path):
-    """Write the artifact in its canonical byte-stable form.
-
-    newline="\\n" pins LF line endings: text mode would otherwise translate
-    to CRLF on Windows and break the byte-stable --check gate there.
-    """
     out_path = pathlib.Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(canonical(artifact) + "\n", encoding="utf-8", newline="\n")
@@ -172,7 +149,6 @@ def write_artifact(artifact, out_path):
 
 
 def read_artifact(path):
-    """Load and validate an existing artifact."""
     path = pathlib.Path(path)
     try:
         artifact = json.loads(path.read_text(encoding="utf-8"))

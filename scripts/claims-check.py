@@ -1,15 +1,4 @@
 #!/usr/bin/env python3
-"""Fail when docs/claims-audit.md cites a test or function that does not exist.
-
-Every backticked snake_case name in a table row's Evidence column (two or
-more underscores, no dots or slashes) must resolve to a definition in the
-repository: `fn name` (Rust), `def name` (Python), or a JS/TS function or
-test of that name. A ledger whose GREEN rows cite missing tests is worse than
-no ledger (Trail of Bits skill run, 2026-11-14, C-SC-5).
-
-Usage: python scripts/claims-check.py [repo root]
-"""
-
 from __future__ import annotations
 
 import re
@@ -22,7 +11,6 @@ SOURCE_SUFFIXES = {".rs", ".py", ".js", ".mjs", ".ts"}
 
 
 def cited_names(ledger: str) -> dict[str, list[int]]:
-    """Map each cited name to the ledger lines that cite it."""
     cited: dict[str, list[int]] = {}
     for number, line in enumerate(ledger.splitlines(), start=1):
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
@@ -36,9 +24,6 @@ def cited_names(ledger: str) -> dict[str, list[int]]:
 
 
 def defined_names(root: Path) -> set[str]:
-    """Names a citation may resolve to: function and test definitions,
-    macro-generated tests, test module names, and quoted step ids that a
-    recorded transcript uses (`record({ step: "over_per_call" })`)."""
     definition = re.compile(r"\b(?:fn|def|function)\s+([a-z][a-z0-9_]*)")
     macro_test = re.compile(r"!\(\s*([a-z][a-z0-9_]+)\s*,")
     quoted = re.compile(r"[\"']([a-z][a-z0-9]*(?:_[a-z0-9]+){2,})[\"']")

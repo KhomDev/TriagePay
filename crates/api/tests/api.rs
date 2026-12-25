@@ -1,13 +1,3 @@
-//! Integration tests for the HTTP API.
-//!
-//! Every request is driven through `tower::ServiceExt::oneshot` on the
-//! real router: no port is ever bound and no network is touched. Each
-//! test owns one router (one ledger) and clones it per oneshot call, so
-//! state persists across the requests of a test while tests stay
-//! isolated from each other. The suite covers the route contract end to
-//! end: the happy money path, idempotent replays and conflicts, the
-//! error model, and strict request-body handling.
-
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
@@ -16,7 +6,6 @@ use tower::ServiceExt;
 
 use aps_api::{router, AppState};
 
-/// One USDC (6 decimals) in atomic units.
 const ONE_UNIT: &str = "1000000";
 
 fn app() -> axum::Router {
@@ -117,12 +106,10 @@ async fn balances(app: &axum::Router, account: &str) -> Value {
     body
 }
 
-/// A valid non-zero 64-hex-character report hash built from a one-byte seed.
 fn report_hex(seed: u8) -> String {
     format!("{seed:02x}").repeat(32)
 }
 
-/// The atomic-units string of a nested `{atomic, decimal}` field.
 fn atomic_of(body: &Value, field: &str) -> String {
     body[field]["atomic"]
         .as_str()

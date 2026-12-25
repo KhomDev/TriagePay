@@ -1,50 +1,26 @@
-//! Per-agent spend policy: limits, payee allowlist, and the spend window.
-
 use crate::error::PolicyError;
 use crate::window::window_index;
 
-/// Maximum number of payees one agent policy may allowlist. Bounds the
-/// storage an agent entry occupies and the gas a payee lookup costs.
 pub const MAX_PAYEES: usize = 32;
 
-/// Wallet-level switches that apply to every agent. The policy core does
-/// not own them; the caller passes the current values in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WalletGate {
-    /// True when the owner has paused the wallet.
     pub paused: bool,
-    /// True when the requested token is on the wallet's token allowlist.
     pub token_allowed: bool,
 }
 
-/// An amount held against an agent's window by [`AgentPolicy::check_and_reserve`].
-///
-/// The reservation remembers the window it was taken in, so a release that
-/// arrives after the window rolled over does not subtract from the new
-/// window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Reservation {
-    /// The reserved amount, in token atomic units.
     pub amount: u128,
-    /// The UTC day the amount was reserved in.
     pub window_index: u64,
 }
 
-/// What a [`AgentPolicy::release`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReleaseOutcome {
-    /// The amount was subtracted from the current window.
     Restored,
-    /// The reservation's window has already rolled over; its spend was
-    /// discarded with the old window, so nothing was subtracted.
     WindowExpired,
 }
 
-/// The spend policy of one agent.
-///
-/// Fields are private so every instance passes the same validation: build
-/// one with [`AgentPolicy::new`] or restore one from storage with
-/// [`AgentPolicy::from_parts`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentPolicy {
     per_call_max: u128,
@@ -73,12 +49,6 @@ fn normalize_payees(mut payees: Vec<String>) -> Vec<String> {
 }
 
 impl AgentPolicy {
-    /// A new, active policy with nothing spent.
-    ///
-    /// Payees are sorted and de-duplicated. Fails with
-    /// [`PolicyError::InvalidPolicy`] when `per_call_max` is zero, when
-    /// `daily_max < per_call_max`, or when more than [`MAX_PAYEES`] distinct
-    /// payees are given.
     pub fn new(
         per_call_max: u128,
         daily_max: u128,
@@ -96,10 +66,6 @@ impl AgentPolicy {
         })
     }
 
-    /// Restore a policy from stored parts, applying the same limit
-    /// validation as [`AgentPolicy::new`]. `spent_in_window` may exceed
-    /// `daily_max` after the owner lowered the limit; that state is legal
-    /// and simply leaves no remaining budget.
     pub fn from_parts(
         per_call_max: u128,
         daily_max: u128,
@@ -120,9 +86,6 @@ impl AgentPolicy {
         })
     }
 
-    /// Replace the limits and payees, keep the spend window, and set the
-    /// agent active. A lowered `daily_max` applies at once: if the window
-    /// already spent more, the remaining budget is zero until rollover.
     pub fn reconfigure(
         &mut self,
         per_call_max: u128,
@@ -138,59 +101,44 @@ impl AgentPolicy {
         Ok(())
     }
 
-    /// Mark the agent revoked. The spend window is kept so a later
-    /// re-activation inside the same day cannot reset the daily total.
     pub fn deactivate(&mut self) {
         self.active = false;
     }
 
-    /// Largest single payment allowed.
     pub fn per_call_max(&self) -> u128 {
         self.per_call_max
     }
 
-    /// Largest total allowed per UTC day.
     pub fn daily_max(&self) -> u128 {
         self.daily_max
     }
 
-    /// The payee allowlist, sorted and de-duplicated.
     pub fn payees(&self) -> &[String] {
         &self.payees
     }
 
-    /// False once the agent has been revoked.
     pub fn active(&self) -> bool {
         self.active
     }
 
-    /// The stored window total, without applying rollover. Use
-    /// [`AgentPolicy::spent_at`] for the value as of a given time.
     pub fn spent_in_window(&self) -> u128 {
         self.spent_in_window
     }
 
-    /// The stored window's UTC day number.
     pub fn window_index(&self) -> u64 {
         self.window_index
     }
 
-    /// True when `payee` is on the allowlist.
     pub fn is_payee_allowed(&self, payee: &str) -> bool {
         self.payees
             .binary_search_by(|p| p.as_str().cmp(payee))
             .is_ok()
     }
 
-    /// The UTC day a payment at `now_ns` is counted in. Time never moves
-    /// backwards on chain; if it appears to, the stored window keeps
-    /// counting (fail closed) instead of resetting.
     fn effective_window(&self, now_ns: u64) -> u64 {
         window_index(now_ns).max(self.window_index)
     }
 
-    /// The window total as of `now_ns`: zero once the stored window is in
-    /// the past.
     pub fn spent_at(&self, now_ns: u64) -> u128 {
         if self.effective_window(now_ns) > self.window_index {
             0
@@ -199,14 +147,10 @@ impl AgentPolicy {
         }
     }
 
-    /// Budget left in the window as of `now_ns`, saturating at zero.
     pub fn remaining_at(&self, now_ns: u64) -> u128 {
         self.daily_max.saturating_sub(self.spent_at(now_ns))
     }
 
-    /// Advance the stored window to the day containing `now_ns`, resetting
-    /// the total when the day changed. A no-op inside the same day and when
-    /// `now_ns` is earlier than the stored window.
     pub fn rollover(&mut self, now_ns: u64) {
         let window = self.effective_window(now_ns);
         if window > self.window_index {
@@ -215,12 +159,6 @@ impl AgentPolicy {
         }
     }
 
-    /// Check a payment and, when every check passes, reserve its amount.
-    ///
-    /// Checks run in a fixed order, and the first failure is returned:
-    /// paused, agent inactive, token not allowed, payee not allowed, zero
-    /// amount, per-call limit, daily limit. On any failure the policy is
-    /// left exactly as it was, including its window.
     pub fn check_and_reserve(
         &mut self,
         gate: WalletGate,
@@ -231,10 +169,6 @@ impl AgentPolicy {
         self.reserve(gate, payee, amount, now_ns, false)
     }
 
-    /// Same checks and reservation as [`check_and_reserve`], except the
-    /// payee allowlist. The wallet uses this when the owner approves a
-    /// held payment to a payee that is still not allowlisted. A failure
-    /// leaves the policy unchanged.
     pub fn check_and_reserve_unlisted(
         &mut self,
         gate: WalletGate,
@@ -244,12 +178,6 @@ impl AgentPolicy {
         self.reserve(gate, "", amount, now_ns, true)
     }
 
-    /// The same checks as [`check_and_reserve`], without reserving.
-    ///
-    /// A hold uses this. The daily window is not reduced, so a queued
-    /// payment cannot crowd out a payment the owner has already allowed.
-    /// [`check_and_reserve`] is what consumes the cap, and the wallet calls
-    /// it again when the owner approves.
     pub fn check(
         &self,
         gate: WalletGate,
@@ -261,8 +189,6 @@ impl AgentPolicy {
             .map(|_| ())
     }
 
-    /// [`check`] without the payee allowlist. Used when a new payee is held
-    /// for the owner instead of refused.
     pub fn check_unlisted(
         &self,
         gate: WalletGate,
@@ -324,14 +250,6 @@ impl AgentPolicy {
         Ok((window, total))
     }
 
-    /// Return a reservation, for example after the downstream transfer
-    /// failed.
-    ///
-    /// When the reservation's window is still the stored window, its amount
-    /// is subtracted with checked math; [`PolicyError::ReleaseMismatch`]
-    /// means the window holds less than the reservation and nothing
-    /// changed. When the window has already rolled over, nothing is
-    /// subtracted and [`ReleaseOutcome::WindowExpired`] is returned.
     pub fn release(&mut self, reservation: Reservation) -> Result<ReleaseOutcome, PolicyError> {
         if reservation.window_index < self.window_index {
             return Ok(ReleaseOutcome::WindowExpired);

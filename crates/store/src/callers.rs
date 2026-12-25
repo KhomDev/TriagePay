@@ -1,30 +1,19 @@
-//! The caller registry: API-key callers stored by key digest only.
-//!
-//! The registry never sees a key, only `SHA-256(key bytes)`. Callers are
-//! not ledger mutations, so they live outside the hash-chained journal;
-//! revocation is an in-place update.
-
 use crate::error::StoreError;
 
-/// One registered caller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallerRecord {
     pub caller_id: String,
     pub key_sha256: [u8; 32],
-    /// Unix seconds.
     pub created_at: u64,
-    /// Unix seconds; `None` while the caller is active.
     pub revoked_at: Option<u64>,
 }
 
 impl CallerRecord {
-    /// True while the caller may authenticate.
     pub fn is_active(&self) -> bool {
         self.revoked_at.is_none()
     }
 }
 
-/// Validate a caller id: 1 to 64 characters of `a-z 0-9 . _ -`.
 pub fn validate_caller_id(caller_id: &str) -> Result<(), StoreError> {
     let ok = !caller_id.is_empty()
         && caller_id.len() <= 64
@@ -40,9 +29,7 @@ pub fn validate_caller_id(caller_id: &str) -> Result<(), StoreError> {
     }
 }
 
-/// Storage for callers.
 pub trait CallerTable {
-    /// Register a new caller. Fails if the id or the key digest exists.
     fn insert_caller(
         &mut self,
         caller_id: &str,
@@ -50,29 +37,21 @@ pub trait CallerTable {
         now: u64,
     ) -> Result<(), StoreError>;
 
-    /// Revoke a caller. Returns false when it was unknown or already
-    /// revoked.
     fn revoke_caller(&mut self, caller_id: &str, now: u64) -> Result<bool, StoreError>;
 
-    /// Replace an active caller's key digest (key rotation). Returns false
-    /// when the caller is unknown or revoked.
     fn replace_key(&mut self, caller_id: &str, key_sha256: [u8; 32]) -> Result<bool, StoreError>;
 
-    /// Find the caller holding a key digest, active or not.
     fn find_by_key_hash(&self, key_sha256: &[u8; 32]) -> Result<Option<CallerRecord>, StoreError>;
 
-    /// Every caller, ordered by id.
     fn list_callers(&self) -> Result<Vec<CallerRecord>, StoreError>;
 }
 
-/// In-memory caller registry for tests and the no-persistence mode.
 #[derive(Debug, Default, Clone)]
 pub struct MemoryCallers {
     records: Vec<CallerRecord>,
 }
 
 impl MemoryCallers {
-    /// An empty registry.
     pub fn new() -> Self {
         Self::default()
     }

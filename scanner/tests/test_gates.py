@@ -1,5 +1,3 @@
-"""Branch coverage for each of the nine gates."""
-
 from aps_scanner import FindingEnvelope, normalize_envelope
 from aps_scanner.gates import (
     GATE_PERMISSIONLESS_REACHABILITY,

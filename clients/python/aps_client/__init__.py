@@ -1,26 +1,3 @@
-"""TriagePay x402 client (standard library only).
-
-One call pays for a scan over HTTP 402, x402 v2:
-
-    from aps_client import Client, shell_payer
-
-    client = Client("http://127.0.0.1:8080")
-    result = client.pay_and_scan(envelope, pay=shell_payer(["node", "cli.ts", "pay", ...]))
-    print(result.report["decision"], result.payment["transaction"])
-
-The flow is the near-tx-proof method (scheme ``exact``, ``paymentFlow``
-``upfront``): request, receive 402 with a ``PAYMENT-REQUIRED`` header,
-pay on NEAR (the pluggable ``pay`` callable), retry with a
-``PAYMENT-SIGNATURE`` header carrying ``{network, intent_id, tx_hash,
-signer_id}``, receive the report and a ``PAYMENT-RESPONSE`` header.
-
-The payment step is a callable that receives the selected payment
-requirement (a dict) and returns ``{"tx_hash": ..., "signer_id": ...}``.
-The library never holds key material: signing happens in the callable,
-for example the TypeScript reference payer (``clients/typescript``) via
-:func:`shell_payer`.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -59,8 +36,6 @@ Payer = Callable[[Mapping[str, Any]], Mapping[str, Any]]
 
 
 class X402Error(Exception):
-    """A payment or protocol failure, with the server's typed reason."""
-
     def __init__(
         self,
         message: str,
@@ -79,8 +54,6 @@ class X402Error(Exception):
 
 @dataclass
 class PaidScan:
-    """A paid scan: the response body and the decoded settlement."""
-
     body: dict
     payment_response: dict
     requirement: dict
@@ -98,13 +71,11 @@ class PaidScan:
 
 
 def encode_header(value: Any) -> str:
-    """Base64 (standard alphabet) of compact JSON."""
     raw = json.dumps(value, separators=(",", ":")).encode("utf-8")
     return base64.b64encode(raw).decode("ascii")
 
 
 def decode_header(raw: str) -> Any:
-    """Decode a base64 JSON header (standard or URL-safe alphabet)."""
     text = raw.strip()
     padded = text + "=" * (-len(text) % 4)
     try:
@@ -115,11 +86,6 @@ def decode_header(raw: str) -> Any:
 
 
 def select_requirement(payment_required: Mapping[str, Any], network: str | None = None) -> dict:
-    """Pick the near-tx-proof ``accepts[]`` entry this client can pay.
-
-    Entries with an unknown ``paymentFlow`` are skipped, as the core spec
-    requires of clients.
-    """
     if payment_required.get("x402Version") != X402_VERSION:
         raise X402Error("the server did not answer with an x402 v2 PaymentRequired")
     for entry in payment_required.get("accepts") or []:
@@ -143,7 +109,6 @@ def build_payment_payload(
     proof: Mapping[str, Any],
     resource: Mapping[str, Any] | None = None,
 ) -> dict:
-    """A full x402 v2 PaymentPayload for a near-tx-proof payment."""
     tx_hash = str(proof.get("tx_hash") or "").strip()
     signer_id = str(proof.get("signer_id") or "").strip()
     if not tx_hash or not signer_id:
@@ -164,14 +129,6 @@ def build_payment_payload(
 
 
 def shell_payer(command: Sequence[str], timeout: float = 180.0) -> Payer:
-    """A payer that runs an external command (for example the TypeScript
-    reference payer) with the requirement as JSON on stdin and reads
-    ``{"tx_hash", "signer_id"}`` as JSON from the last stdout line.
-
-    The command holds and uses the keys; nothing secret passes through
-    this process.
-    """
-
     def pay(requirement: Mapping[str, Any]) -> Mapping[str, Any]:
         completed = subprocess.run(
             list(command),
@@ -199,8 +156,6 @@ def shell_payer(command: Sequence[str], timeout: float = 180.0) -> Payer:
 
 
 class Client:
-    """A minimal x402 client for the TriagePay ``/v2/scan`` resource."""
-
     def __init__(
         self,
         base_url: str,
@@ -227,7 +182,6 @@ class Client:
             return error.code, dict(error.headers.items()), _json(error.read())
 
     def request_requirement(self, envelope: Mapping[str, Any], path: str = "/v2/scan"):
-        """POST without payment; return (PaymentRequired, response body)."""
         status, headers, body = self._post(path, envelope)
         if status != 402:
             raise X402Error(
@@ -249,12 +203,6 @@ class Client:
         max_pending_retries: int = 40,
         pending_delay: float | None = None,
     ):
-        """Retry with ``PAYMENT-SIGNATURE`` until settled or failed.
-
-        ``settlement_pending`` (the transaction is not final yet) is
-        retried with the same proof, honoring ``Retry-After``.
-        Returns (status, headers, body, attempts).
-        """
         signature = encode_header(payment_payload)
         attempts = 0
         while True:
@@ -289,13 +237,6 @@ class Client:
         max_pending_retries: int = 40,
         pending_delay: float | None = None,
     ) -> PaidScan:
-        """Request, pay, retry: one paid scan.
-
-        ``pay`` receives the selected requirement and must return
-        ``{"tx_hash", "signer_id"}`` for a transfer of exactly
-        ``requirement["amount"]`` of ``requirement["asset"]`` to
-        ``requirement["payTo"]`` with memo ``requirement["extra"]["memo"]``.
-        """
         payment_required, _ = self.request_requirement(envelope)
         requirement = select_requirement(payment_required, network)
         proof = dict(pay(requirement))

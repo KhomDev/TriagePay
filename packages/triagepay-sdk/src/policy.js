@@ -4,7 +4,6 @@
 const GAS = "50000000000000";
 const MEMO_BYTES = 256;
 
-/** Keep a memo inside the wallet's 256-byte limit without splitting a code point. */
 export function clipMemo(memo) {
   if (memo == null) return null;
   const text = String(memo);
@@ -15,11 +14,6 @@ export function clipMemo(memo) {
   return bytes.subarray(0, end).toString("utf8");
 }
 
-/**
- * Build the only call an agent key may submit: `pay` on `wallet`, deposit 0.
- * `amount` is a positive integer in the token's atomic units. A memo is
- * clipped to 256 UTF-8 bytes, which is the contract's limit.
- */
 export function policyPayCall({ wallet, token, receiverId, amount, memo }) {
   if (!wallet || !token || !receiverId) {
     throw new Error("wallet, token, and receiverId are required");
@@ -46,11 +40,6 @@ export function policyPayCall({ wallet, token, receiverId, amount, memo }) {
   };
 }
 
-/**
- * A payer for `payPerCall`. `sign(call)` submits the pay call and returns
- * the transaction hash. The returned function turns an x402 requirement
- * into `{ tx_hash, signer_id }`.
- */
 export function createPolicyPayer({ wallet, token, signerId, sign }) {
   if (!signerId) throw new Error("signerId is required");
   if (typeof sign !== "function") throw new Error("sign(call) must return a transaction hash");

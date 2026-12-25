@@ -1,12 +1,3 @@
-"""Python x402 client tests against a mock-provider server (offline).
-
-The mock server speaks the same /v2/scan protocol as crates/api/src/x402.rs:
-402 with PAYMENT-REQUIRED, then PAYMENT-SIGNATURE, settlement_pending
-while the "chain" is not final, 200 with PAYMENT-RESPONSE.
-
-Run from the repository root: python -m pytest tests -q
-"""
-
 import json
 import pathlib
 import sys
@@ -34,8 +25,6 @@ PRICE = "1000000"
 
 
 class MockTriagePay:
-    """State of the mock server: issued memos, pending polls, payments."""
-
     def __init__(self, pending_polls=1, settle_reason=None):
         self.pending_polls = pending_polls
         self.settle_reason = settle_reason

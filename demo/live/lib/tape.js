@@ -63,7 +63,6 @@ export const REASON = {
 };
 const ACCOUNT = /^[a-z0-9._-]{2,64}$/;
 
-/** The words one ticker row shows. Codes and payees come from the chain. */
 export function tapeWords(item) {
   const held = Boolean(item && item.held);
   const status = held ? "Held" : item && item.paid ? "Paid" : "Refused";

@@ -1,21 +1,3 @@
-//! `POST /jobs/{job_id}/scan`: execute the paid scan and settle.
-//!
-//! Contract:
-//! - the job must exist and be in the Running state (409 otherwise);
-//! - the request body is the finding envelope, forwarded verbatim to the
-//!   scanner subprocess: the scanner is the schema authority;
-//! - a completed report settles the job against the report content hash.
-//!   Payment covers the scan, not the verdict: a rejected or
-//!   needs-evidence report settles exactly like a supported one;
-//! - an invalid envelope is a 400 and the job stays Running, uncharged;
-//!   the caller can fix the envelope and retry, or request a refund;
-//! - a scanner infrastructure failure is a 500 and the job stays Running;
-//!   the reservation is refundable.
-//!
-//! The scan runs without the ledger lock held; two concurrent scans of
-//! one job both complete, and the second settlement is rejected by the
-//! ledger as an illegal transition (409) without double charging.
-
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -30,8 +12,6 @@ use crate::handlers::known_job;
 use crate::scanbridge::{ScanBridgeError, ScanOutcome};
 use crate::AppState;
 
-/// Execute the paid scan for one Running job and settle against the
-/// report content hash.
 pub async fn scan_job(
     State(state): State<AppState>,
     Path(job_id): Path<String>,
@@ -120,8 +100,6 @@ pub async fn scan_job(
     ))
 }
 
-/// The largest prefix of a string that does not exceed the byte limit and
-/// ends on a character boundary.
 fn truncate_at_char_boundary(text: &str, limit: usize) -> &str {
     if text.len() <= limit {
         return text;
@@ -133,11 +111,6 @@ fn truncate_at_char_boundary(text: &str, limit: usize) -> &str {
     &text[..end]
 }
 
-/// The client-facing text for a bridge failure: the kind of failure and
-/// nothing the scanner or the operating system wrote. Scanner stderr and
-/// launch errors can carry interpreter paths or fragments of the input,
-/// so they never reach a response body. One line goes to the server's
-/// stderr with the exit code and the size of what was withheld.
 pub(crate) fn bridge_failure_message(err: &ScanBridgeError) -> String {
     match err {
         ScanBridgeError::Launch(detail) => {

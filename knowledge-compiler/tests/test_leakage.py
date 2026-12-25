@@ -1,12 +1,3 @@
-"""Leakage tests: poisoned sources abort the compile, no file is written.
-
-Denylisted-term poisons use synthetic stand-in names whose digests sit in a
-test-only digest file (tests/fixtures/test-denylist.sha256), loaded through
-the same APS_PRIVATE_DENYLIST hook an operator uses for the private list.
-Real terms are checked off-repo only: no real private term, and no digest
-of one, appears in this repository.
-"""
-
 import json
 import os
 import pathlib
