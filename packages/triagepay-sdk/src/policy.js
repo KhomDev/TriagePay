@@ -14,16 +14,17 @@ export function clipMemo(memo) {
   return bytes.subarray(0, end).toString("utf8");
 }
 
+function atomicUnits(amount) {
+  if (typeof amount === "bigint") return amount;
+  if (typeof amount === "string" && /^[0-9]+$/.test(amount)) return BigInt(amount);
+  throw new Error("amount must be a bigint or a decimal digit string in atomic units");
+}
+
 export function policyPayCall({ wallet, token, receiverId, amount, memo }) {
   if (!wallet || !token || !receiverId) {
     throw new Error("wallet, token, and receiverId are required");
   }
-  let units;
-  try {
-    units = BigInt(amount);
-  } catch {
-    throw new Error("amount must be an integer in atomic units");
-  }
+  const units = atomicUnits(amount);
   if (units <= 0n) throw new Error("amount must be positive");
   const note = clipMemo(memo);
   return {

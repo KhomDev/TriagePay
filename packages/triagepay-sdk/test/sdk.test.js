@@ -125,3 +125,20 @@ test("erc20 calldata uses the transfer selector and the sign request is not sent
   assert.match(BASE_SEPOLIA_USDC, /^0x[0-9a-fA-F]{40}$/);
   assert.throws(() => ecdsaSignRequest({ payloadHex: "abcd" }));
 });
+
+test("an amount that is not a bigint or a decimal digit string is refused", () => {
+  const amountOf = (amount) => policyPayCall({ wallet: "w", token: "t", receiverId: "p", amount }).args.amount;
+  assert.equal(amountOf(100000000000000000001n), "100000000000000000001");
+  assert.equal(amountOf("100000000000000000001"), "100000000000000000001");
+  const roundedByJson = JSON.parse("100000000000000000001");
+  for (const amount of [roundedByJson, 1e21, 5, true, ["5"], "0x10", " 7 ", "", null, undefined]) {
+    assert.throws(() => amountOf(amount), /digit string/, String(amount));
+  }
+});
+
+test("the NEAR AI tool refuses a JSON number instead of paying a rounded amount", async () => {
+  let signed = 0;
+  const tool = nearAiPaymentTool({ wallet: "w", token: "t", sign: async () => { signed += 1; return "h"; } });
+  await assert.rejects(tool.execute(JSON.parse('{"receiver_id":"p","amount":100000000000000000001}')), /digit string/);
+  assert.equal(signed, 0);
+});
