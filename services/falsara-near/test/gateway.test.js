@@ -308,3 +308,15 @@ test("a core whose self-reported pins drift is not healthy (ToB C-VA-6)", async 
   const override = loadConfig({ FALSARA_EXPECTED_PINS: "not json" });
   assert.ok(!("viability-gate" in override.expectedPins));
 });
+
+test("preflight accepts only the routes this gateway sells, not names every object inherits", async () => {
+  for (const name of ["constructor", "toString", "__proto__", "/v1/nope"]) {
+    resetLimits();
+    const url = `https://api.falsara.online/v1/preflight?route=${encodeURIComponent(name)}`;
+    const request = new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(finding) });
+    const reached = [];
+    const res = await handle(request, { config, nowMs: NOW, fetchImpl: async (target) => { reached.push(String(target)); return new Response("{}"); } });
+    assert.equal(res.status, 404, name);
+    assert.deepEqual(reached, [], name);
+  }
+});
