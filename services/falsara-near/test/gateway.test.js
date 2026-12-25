@@ -334,3 +334,9 @@ test("a verified payment does not depend on the first RPC endpoint being reachab
   const paid = await handle(post(finding, { "payment-signature": signatureFor(required, memo) }), { config, fetchImpl, nowMs: NOW });
   assert.equal(paid.status, 200);
 });
+
+test("the advertised price is always the amount that is charged", async () => {
+  const priced = (env) => Object.values(loadConfig(env).routes).map((r) => [r.amount, r.priceUsdc]);
+  assert.deepEqual(priced({}), [["250000", "0.25"], ["750000", "0.75"]]);
+  assert.deepEqual(priced({ FALSARA_PRICE_ATOMIC: "1000000", FALSARA_POC_PRICE_ATOMIC: "1230001" }), [["1000000", "1.00"], ["1230001", "1.230001"]]);
+});
