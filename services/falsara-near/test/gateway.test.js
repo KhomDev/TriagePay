@@ -283,6 +283,7 @@ test("GET routes describe the service; unconfigured POSTs answer 503", async () 
   const bare = loadConfig({});
   const res = await handle(post(finding), { config: bare, fetchImpl: fakeFetch() });
   assert.equal(res.status, 503);
+  assert.equal((await res.json()).error, "NOT_CONFIGURED");
 });
 
 test("unpaid checks are rate limited per address", async () => {
@@ -339,4 +340,35 @@ test("the advertised price is always the amount that is charged", async () => {
   const priced = (env) => Object.values(loadConfig(env).routes).map((r) => [r.amount, r.priceUsdc]);
   assert.deepEqual(priced({}), [["250000", "0.25"], ["750000", "0.75"]]);
   assert.deepEqual(priced({ FALSARA_PRICE_ATOMIC: "1000000", FALSARA_POC_PRICE_ATOMIC: "1230001" }), [["1000000", "1.00"], ["1230001", "1.230001"]]);
+});
+
+test("a memo is bound to its route and its payee", () => {
+  const { memo } = issueMemo(SECRET, route, finding, 1_800_000_000);
+  assert.equal(checkMemo(SECRET, { ...route, route: "/v1/check-finding-poc" }, finding, memo).reason, "proof_already_consumed");
+  assert.equal(checkMemo(SECRET, { ...route, payTo: "other.near" }, finding, memo).reason, "proof_already_consumed");
+});
+
+test("a transfer whose block time cannot be read is pending, never confirmed", async () => {
+  resetLimits();
+  const first = await handle(post(finding), { config, fetchImpl: fakeFetch(), nowMs: NOW });
+  const required = decodeHeader(first.headers.get("payment-required"));
+  const memo = required.accepts[0].extra.memo;
+  const answering = fakeFetch({ chain: paidChain(memo) });
+  const fetchImpl = async (url, init) => {
+    if (init && init.body && JSON.parse(init.body).method === "block") return new Response("{}", { status: 503 });
+    return answering(url, init);
+  };
+  const res = await handle(post(finding, { "payment-signature": signatureFor(required, memo) }), { config, fetchImpl, nowMs: NOW });
+  assert.equal(res.status, 402);
+  assert.equal((await res.json()).error, "settlement_pending");
+});
+
+test("a body over the limit is refused before the core runs", async () => {
+  resetLimits();
+  const res = await handle(post({ ...finding, impact: "a".repeat(70 * 1024) }), {
+    config,
+    fetchImpl: async () => assert.fail("the core must not be called"),
+    nowMs: NOW,
+  });
+  assert.equal(res.status, 413);
 });
