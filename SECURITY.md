@@ -20,7 +20,8 @@ API, the scan engine, the SDK, and the hosted demo (`demo/live`).
   wallet, bypass its caps, or take owner authority on chain. The 3 high,
   7 medium and 22 low or informational findings were in the paid API, the
   hosted demo, the engine, the SDK, CI and the docs. Every one is fixed or
-  documented, each with a regression test:
+  documented; every high and medium one names a regression test, and the
+  low ones do where the fix is in code:
   [docs/security/redteam-2026-11-13.md](docs/security/redteam-2026-11-13.md).
 - **Earlier internal reviews:** [docs/security-review.md](docs/security-review.md).
 - **Threat model and accepted residual risks:**
