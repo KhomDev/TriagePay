@@ -42,7 +42,7 @@ verdict the call pays for.
 
 | Component | Location | Role |
 |---|---|---|
-| Policy wallet | `contracts/policy-wallet`, `crates/policy-core` | Holds one NEP-141 token for its owner; `pay` enforces the agent's limits and sends the transfer |
+| Policy wallet | `contracts/policy-wallet`, `crates/policy-core` | Holds up to 8 NEP-141 tokens for its owner (the campaign wallet `tp-wallet` holds one); `pay` enforces the agent's limits and sends the transfer |
 | Payment provider | `crates/payment`, `crates/near-adapter` | Deposit intents, pure reconciliation, receipt-level verification over JSON-RPC; signs nothing |
 | API | `crates/api` | x402 transport (`/v2/scan`), facilitator endpoints, prepaid routes, scanner bridge |
 | Decision records | `crates/decision`, `crates/api/src/decision.rs` | Versioned, canonical, ed25519-signed explanations of one payment decision; an offline verifier; never an authorization input |

@@ -23,7 +23,7 @@ deployment; the evidence for each deployment lists its source commit.
 | `.github/workflows/contracts.yml` | Linux CI: fmt, clippy, both wasm builds with size and SHA-256, unit and sandbox tests |
 | `docs/decisions/0008-spend-policy-wallet.md` | ADR |
 | `docs/contracts/policy-wallet.md` | Interface, events, error codes, threats, testnet evidence |
-| `docs/contracts/mainnet-deployment-plan.md` | Mainnet plan (not executed) |
+| `docs/contracts/mainnet-deployment-plan.md` | The first mainnet plan. It was not run as written; the deployments that happened are listed at the top of this page |
 
 The root workspace never sees near-sdk: only `policy-core` is shared, and
 it has no runtime dependencies. All commands below run from `contracts/`
@@ -228,9 +228,9 @@ mainnet hash must come from the reproducible build.
   `ERR_INVALID_POLICY`, `ERR_OVERFLOW`, `ERR_RELEASE_MISMATCH` (core) and
   `ERR_NOT_OWNER`, `ERR_DEPOSIT_NOT_ZERO`, `ERR_INSUFFICIENT_GAS`,
   `ERR_MEMO_TOO_LONG`, `ERR_TOO_MANY_TOKENS`, `ERR_SELF_ACCOUNT` (contract).
-- `new` is `#[private]` as well as `#[init]`: only the wallet account itself
-  can initialize, so deploy and `new` must go in one batch transaction
-  signed by the wallet account. This closes the front-running window
+- `new` is `#[init]` and accepts only the wallet account itself or its
+  direct parent (the factory), so deploy and `new` must go in one batch
+  transaction. This closes the front-running window
   between deploy and init.
 - `pay` refuses a non-zero deposit (`ERR_DEPOSIT_NOT_ZERO`) and less than
   35 TGas prepaid (`ERR_INSUFFICIENT_GAS`), so the callback always has gas
