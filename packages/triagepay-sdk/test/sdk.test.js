@@ -182,3 +182,51 @@ test("a requirement memo the wallet cannot carry whole is refused before paying"
   await payer(requirementFor({ extra: { ...extra, memo: "m".repeat(256) } }));
   assert.equal(signed[0].args.memo.length, 256);
 });
+
+function serverAnswering(replies) {
+  const proofs = [];
+  let paidRequests = 0;
+  const fetchImpl = async (_url, init) => {
+    const proof = init.headers["payment-signature"];
+    if (!proof) {
+      const required = encodeHeader({ x402Version: 2, accepts: [requirementFor()] });
+      return { status: 402, headers: new Headers({ "payment-required": required }) };
+    }
+    proofs.push(proof);
+    const reply = replies[Math.min(paidRequests, replies.length - 1)];
+    paidRequests += 1;
+    return { status: reply.status, headers: new Headers(reply.headers || {}) };
+  };
+  return { fetchImpl, proofs };
+}
+
+const PENDING = {
+  status: 402,
+  headers: { "payment-response": encodeHeader({ success: false, errorReason: "settlement_pending" }), "retry-after": "3" },
+};
+
+test("payPerCall retries the same proof while settlement is pending, and pays once", async () => {
+  const { payer, signed } = countingPayer();
+  const { fetchImpl, proofs } = serverAnswering([PENDING, PENDING, { status: 200 }]);
+  const waits = [];
+  const result = await payPerCall({ url: "http://api.local", body: {}, payer, fetchImpl, sleep: async (ms) => { waits.push(ms); } });
+  assert.equal(result.response.status, 200);
+  assert.equal(signed.length, 1);
+  assert.equal(proofs.length, 3);
+  assert.equal(new Set(proofs).size, 1);
+  assert.deepEqual(waits, [3000, 3000]);
+});
+
+test("payPerCall stops after maxPendingRetries and does not retry a final refusal", async () => {
+  const pending = serverAnswering([PENDING]);
+  const stopped = await payPerCall({
+    url: "http://api.local", body: {}, payer: countingPayer().payer, fetchImpl: pending.fetchImpl, maxPendingRetries: 2, sleep: async () => {},
+  });
+  assert.equal(stopped.response.status, 402);
+  assert.equal(stopped.proof.tx_hash, "h");
+  assert.equal(pending.proofs.length, 3);
+  const refusal = { status: 402, headers: { "payment-response": encodeHeader({ success: false, errorReason: "amount_mismatch" }) } };
+  const refused = serverAnswering([refusal]);
+  await payPerCall({ url: "http://api.local", body: {}, payer: countingPayer().payer, fetchImpl: refused.fetchImpl, sleep: async () => {} });
+  assert.equal(refused.proofs.length, 1);
+});
