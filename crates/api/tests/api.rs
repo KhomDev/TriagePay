@@ -462,3 +462,12 @@ async fn reserve_on_unknown_account_is_404() {
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     assert_eq!(error_code(&body), "unknown_account");
 }
+
+#[tokio::test]
+async fn an_amount_with_a_sign_or_whitespace_is_refused() {
+    let app = app();
+    for raw in ["+5", "-5", " 5", "5 ", ""] {
+        let (status, body) = deposit(&app, "acct", raw, "signed-amount").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{raw:?}: {body}");
+    }
+}

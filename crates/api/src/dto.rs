@@ -72,12 +72,13 @@ impl From<DepositReceipt> for DepositReceiptJson {
 }
 
 pub(crate) fn parse_amount_atomic(raw: &str) -> Result<Amount, crate::error::ApiError> {
-    let units: u128 = raw.parse().map_err(|_| {
+    let digits_only = raw.bytes().all(|byte| byte.is_ascii_digit());
+    let units = raw.parse::<u128>().ok().filter(|_| digits_only);
+    units.map(Amount::from_atomic).ok_or_else(|| {
         crate::error::ApiError::validation(format!(
             "amount_atomic must be a decimal string of non-negative integer atomic units, got {raw:?}"
         ))
-    })?;
-    Ok(Amount::from_atomic(units))
+    })
 }
 
 #[derive(Debug, Deserialize)]
