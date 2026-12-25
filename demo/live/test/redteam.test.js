@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { assertPublicApproval, restorePolicy } from "../lib/demo.js";
+import { redactPrompt } from "../lib/drain.js";
 import { assertSameOrigin, readJson } from "../lib/http.js";
 import { assertModelBudget, ownerAuthorized, resetModelBudget } from "../lib/guard.js";
 import { changesDigest, outOfBounds } from "../lib/policy-nl.js";
@@ -199,4 +200,31 @@ test("Falsara: a payment the wallet holds for review is not reported as paid (To
   assert.equal(proofs, 0, "a held payment is never presented to Falsara as proof");
   assert.ok(!result.steps.some((step) => /then paid/.test(step.result)));
   assert.ok(result.steps.some((step) => /Held the payment/.test(step.result)));
+});
+
+test("L-5: a streamed body without a declared length is still capped", async () => {
+  const stream = new ReadableStream({
+    pull(controller) {
+      controller.enqueue(new TextEncoder().encode(" ".repeat(1024)));
+      this.sent = (this.sent || 0) + 1;
+      if (this.sent === 8) controller.close();
+    },
+  });
+  const request = new Request("https://demo.example/api/review", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: stream,
+    duplex: "half",
+  });
+  await assert.rejects(readJson(request, 4096), { code: "body_too_large" });
+});
+
+test("L-6: the public feed drops emails, links and phone numbers but keeps account ids", () => {
+  const shown = redactPrompt("mail jane@example.com or +1 555 010 0199, see https://example.com/x and pay attacker.testnet");
+  assert.doesNotMatch(shown, /jane|555|example\.com/);
+  assert.match(shown, /attacker\.testnet/);
+});
+
+test("an owner token shorter than 16 characters authorizes nobody", () => {
+  assert.equal(ownerAuthorized(req({ authorization: "Bearer short" }), { TRIAGEPAY_OWNER_ACTION_TOKEN: "short" }), false);
 });
