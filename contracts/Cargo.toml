@@ -9,7 +9,7 @@ members = ["policy-wallet", "wallet-factory", "test-token", "tests"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+license-file = "../LICENSE"
 
 [workspace.dependencies]
 policy-core = { path = "../crates/policy-core" }

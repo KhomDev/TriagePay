@@ -3,7 +3,7 @@ name = "wallet-factory"
 description = "Creates TriagePay policy wallets. One NEAR service fee plus storage, refunded in full if creation fails."
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 # near-sdk 5.29.1 declares MSRV 1.93.
 rust-version = "1.93"
 

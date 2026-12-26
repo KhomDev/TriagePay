@@ -3,7 +3,7 @@ name = "test-token"
 description = "Minimal NEP-141 token over near-contract-standards' FungibleToken, for sandbox tests only; never deployed to a public network"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 rust-version = "1.93"
 publish = false
 

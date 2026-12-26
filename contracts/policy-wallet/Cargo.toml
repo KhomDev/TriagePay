@@ -3,7 +3,7 @@ name = "policy-wallet"
 description = "NEAR spend-policy wallet: an agent pays allowlisted payees within per-call and daily limits; only the owner can change policy or withdraw"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 # near-sdk 5.29.1 declares MSRV 1.93.
 rust-version = "1.93"
 
