@@ -3,7 +3,7 @@ name = "aps-near"
 description = "NEAR payment adapter for TriagePay: on-chain deposit verification over JSON-RPC (verification-only; no autonomous transaction signing)"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aps-core = { path = "../core" }

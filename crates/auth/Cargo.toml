@@ -3,7 +3,7 @@ name = "aps-auth"
 description = "TriagePay caller authentication: hashed API keys and NEP-413 signed requests"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 
 [[bin]]
 name = "aps-admin"

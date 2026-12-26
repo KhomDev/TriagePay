@@ -5,6 +5,10 @@ follows Keep a Changelog; the first tagged release is 1.0.0 (2026-11-14, the NEA
 
 ## [Unreleased]
 
+### Changed
+- The licence is now MITNC-1.1 (MIT + No Capture) instead of MIT. Copies
+  already released under MIT stay under MIT.
+
 ### Added
 - Payment decision records: `POST /v2/scan` (NEAR provider) now returns a
   versioned `payment_decision` record explaining the decision, every check

@@ -3,7 +3,7 @@ name = "aps-decision"
 description = "TriagePay payment decision records: a versioned, canonical, ed25519-signed explanation of one payment decision, plus an offline verifier"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 
 [[bin]]
 name = "aps-verify"

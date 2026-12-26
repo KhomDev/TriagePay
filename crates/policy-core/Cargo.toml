@@ -3,7 +3,7 @@ name = "policy-core"
 description = "Spend-policy arithmetic for the policy wallet: UTC-day windows, per-call and daily limits, reserve and release"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 
 [dependencies]
 # Intentionally empty: the policy core is dependency-free so the same rules

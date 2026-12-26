@@ -3,7 +3,7 @@ name = "sandbox-tests"
 description = "near-workspaces sandbox integration tests for the policy wallet (run on Linux CI; compile-only on Windows)"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 rust-version = "1.93"
 publish = false
 
