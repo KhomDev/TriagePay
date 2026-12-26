@@ -164,7 +164,7 @@ Proposed rows for `docs/threat-model.md`. Each row reads threat, then
 mitigation, then the test that exercises it, then the residual risk. Test
 names refer to `crates/policy-core` (unit and property), the
 `policy-wallet` unit suite (`contracts/policy-wallet/src/tests.rs`), the
-sandbox suite (`contracts/tests/sandbox.rs`, Linux CI only; 18 passed on
+sandbox suite (`contracts/tests/sandbox.rs`, Linux CI only; the first 18 passed on
 2026-11-12), and the numbered testnet steps above.
 
 | Threat | Mitigation | Test | Residual risk |
@@ -174,8 +174,8 @@ sandbox suite (`contracts/tests/sandbox.rs`, Linux CI only; 18 passed on
 | An owner function-call key (for example a dapp login key for the wallet, any method) used on owner methods | Same 1-yocto rule: with zero deposit the contract refuses, with 1 yocto the node refuses | Unit `close_requires_one_yocto_from_owner`; testnet steps 18 (`assert_one_yocto`), 19 (node rejection) | None known |
 | Owner key stolen | None on chain: the owner can withdraw everything. Keep the owner key offline; fund the wallet with a small working balance | Sandbox `owner_withdraws_tokens`; testnet step 27 (shows the power) | Full wallet balance |
 | Bug in the policy arithmetic | Pure `policy-core` crate shared by contract and simulator; checked u128 math; `overflow-checks = true` in the release profile; property tests | Properties `spend_never_exceeds_daily_max`, `reserve_then_release_restores_exact_state`, `rollover_resets_correctly`; unit `pay_overflow_adjacent_amount`; sandbox `overflow_adjacent_amount_uses_checked_math` | Funds in the wallet at the time; the code is immutable, so a fix means redeploying to a new account |
-| Third party initializes or redeploys the wallet | `new` is `#[init]` and `#[private]`; deploy, `new` and `DeleteKey` run in one batch; no upgrade method | Sandbox `init_and_callbacks_are_private`; testnet step 5 (zero access keys, code hash matches) | None while the account has no access key |
-| Forged callback (refund itself, delete the wallet) | `on_pay_complete`, `on_withdraw_complete`, `on_close_check` are `#[private]` | Sandbox `init_and_callbacks_are_private` | None known |
+| Third party initializes or redeploys the wallet | `new` is `#[init]` and accepts only the wallet account or its direct parent; deploy, `new` and `DeleteKey` run in one batch; no upgrade method | Sandbox `init_allows_the_account_or_its_parent_only`; testnet step 5 (zero access keys, code hash matches) | None while the account has no access key |
+| Forged callback (refund itself, delete the wallet) | `on_pay_complete`, `on_withdraw_complete`, `on_close_check` are `#[private]` | Sandbox `init_allows_the_account_or_its_parent_only` (calls `on_pay_complete` as the agent; the other two are not called) | None known |
 | Downstream `ft_transfer` fails (receiver not registered, token paused) | The callback releases the reservation and emits `pay_failed`; a release after UTC midnight is a no-op | Unit `callback_failure_releases_the_reservation`, `callback_failure_after_rollover_does_not_touch_new_window`; sandbox `unregistered_receiver_failure_releases_the_reservation` | None; tokens never left the wallet |
 | Callback runs out of gas | `pay` and `withdraw` refuse less than 35 TGas prepaid; the callback never panics | Unit `pay_with_too_little_gas` | Fails closed: if a callback still failed, the reservation stays counted (budget lost for the day, no tokens lost) |
 | Concurrent pays in one block | NEAR executes one receipt at a time per account; each `pay` sees the previous reservation | Unit `two_pays_in_the_same_block_both_count`; sandbox `concurrent_pays_cannot_exceed_the_daily_limit` | None |
@@ -212,11 +212,11 @@ signs on mainnet). In order:
 
 | Suite | Count | Where it runs |
 |---|---|---|
-| `policy-core` unit | 25 | any host |
-| `policy-core` property (proptest) | 3 | any host |
-| `policy-wallet` unit (near-sdk mocked runtime) | 65 | any host |
+| `policy-core` unit | 30 | any host |
+| `policy-core` property (proptest) | 4 | any host |
+| `policy-wallet` unit (near-sdk mocked runtime) | 139 | any host |
 | `test-token` unit | 3 | any host |
-| Sandbox integration (near-workspaces) | 18 | Linux CI only; 18 passed on 2026-11-12 |
+| Sandbox integration (near-workspaces) | 26 | Linux CI only; the first 18 passed on 2026-11-12 |
 | Testnet end-to-end (`scripts/testnet/wallet-e2e.mjs`) | 28 steps | testnet, 2026-11-06; all passed |
 
 ## Testnet evidence (2026-11-06)

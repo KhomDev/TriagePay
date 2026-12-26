@@ -55,8 +55,7 @@ docs/protocols/x402-near.md.
 - Mainnet key handling: the repository contains no keys. The scripts in
   `scripts/mainnet/` do sign mainnet transactions, from key files outside
   the repository that the operator names on the command line; the hosted
-  demo signs mainnet only with a pay-only function-call key when
-  `TRIAGEPAY_MAINNET_AGENT_SECRET_KEY` is set.
+  demo no longer signs mainnet transactions.
   Mainnet is touched only by three opt-in read-only tests and by the one
   operator-approved deposit of 2026-10-21 (docs/integrations/near.md).
 - Arbitrary URL fetching: the scanner never dereferences evidence URLs.

@@ -26,11 +26,21 @@ function expectedPins(raw) {
   return Object.freeze({ "(invalid FALSARA_EXPECTED_PINS)": "unset" });
 }
 
+const USDC_DECIMALS = 6;
+
+function usdcFromAtomic(amount) {
+  const digits = amount.padStart(USDC_DECIMALS + 1, "0");
+  const fraction = digits.slice(-USDC_DECIMALS).replace(/0{1,4}$/, "");
+  return `${digits.slice(0, -USDC_DECIMALS)}.${fraction}`;
+}
+
 export function loadConfig(env = process.env) {
   const network = env.FALSARA_NETWORK === "near:testnet" ? "near:testnet" : "near:mainnet";
   const payTo = String(env.FALSARA_PAY_TO || "gateway.hlpok1lad.tg").trim();
   const asset = String(env.FALSARA_ASSET || USDC_MAINNET).trim();
   const maxTimeoutSeconds = Number(env.FALSARA_MAX_TIMEOUT_SECONDS || 900);
+  const checkAmount = String(env.FALSARA_PRICE_ATOMIC || "250000");
+  const pocAmount = String(env.FALSARA_POC_PRICE_ATOMIC || "750000");
   const base = { network, payTo, asset, maxTimeoutSeconds };
   return {
     network,
@@ -52,8 +62,8 @@ export function loadConfig(env = process.env) {
         corePath: "/internal/near/check-finding",
         sku: "falsara.check-finding",
         label: "finding check",
-        amount: String(env.FALSARA_PRICE_ATOMIC || "250000"),
-        priceUsdc: "0.25",
+        amount: checkAmount,
+        priceUsdc: usdcFromAtomic(checkAmount),
       },
       "/v1/check-finding-poc": {
         ...base,
@@ -61,8 +71,8 @@ export function loadConfig(env = process.env) {
         corePath: "/internal/near/check-finding-poc",
         sku: "falsara.check-finding-poc",
         label: "finding check with a Foundry proof",
-        amount: String(env.FALSARA_POC_PRICE_ATOMIC || "750000"),
-        priceUsdc: "0.75",
+        amount: pocAmount,
+        priceUsdc: usdcFromAtomic(pocAmount),
       },
     },
   };

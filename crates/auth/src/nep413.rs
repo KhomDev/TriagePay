@@ -347,6 +347,7 @@ impl AccessKeyLookup for MemoryKeyLookup {
 }
 
 pub trait NonceStore {
+    // One atomic step. Look-up then insert lets two copies of a signed request through.
     fn consume(
         &self,
         account_id: &str,

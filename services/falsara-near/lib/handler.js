@@ -157,8 +157,9 @@ export async function handle(request, { config, fetchImpl = fetch, nowMs = Date.
   if (!ready(config)) return json(503, { error: "NOT_CONFIGURED" });
 
   const preflight = path === "/v1/preflight";
-  const route = preflight ? config.routes[url.searchParams.get("route") || "/v1/check-finding"] : config.routes[path];
-  if (!route) return json(404, { error: "NOT_FOUND" });
+  const routeName = preflight ? url.searchParams.get("route") || "/v1/check-finding" : path;
+  if (!Object.hasOwn(config.routes, routeName)) return json(404, { error: "NOT_FOUND" });
+  const route = config.routes[routeName];
 
   const read = await readBody(request);
   if (read.error) return read.error;

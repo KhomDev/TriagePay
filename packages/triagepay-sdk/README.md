@@ -25,6 +25,12 @@ That is the two-minute path, once the wallet and the pay-only key exist:
 `payPerCall` plus `createPolicyPayer`. The MCP server and a small outside
 agent that does the same thing live in [examples](../../examples/README.md).
 
+`paid: true` means a payment was signed. It does not mean the server accepted
+it, so check `response.status`. While the server answers `settlement_pending`,
+`payPerCall` sends the same proof again, up to `maxPendingRetries` times (40).
+If it still fails, resend `proof` yourself. Calling `payPerCall` again pays
+again.
+
 A NEAR AI tool that can do the same call, and nothing else:
 
 ```js
@@ -57,4 +63,5 @@ cd packages/triagepay-sdk
 npm test
 ```
 
-No install step: the package has no dependencies.
+The package has no runtime dependencies. The tests use `fast-check`, so run
+`npm ci` first.

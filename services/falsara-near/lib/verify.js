@@ -104,12 +104,19 @@ export function matchTransaction(result, terms, memo) {
 }
 
 async function rpc(url, method, params, fetchImpl) {
-  const response = await fetchImpl(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: "falsara", method, params }),
-    signal: AbortSignal.timeout(12_000),
-  });
+  let response;
+  try {
+    response = await fetchImpl(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: "falsara", method, params }),
+      signal: AbortSignal.timeout(12_000),
+    });
+  } catch (cause) {
+    const error = new Error(`${method} did not reach the endpoint`, { cause });
+    error.transient = true;
+    throw error;
+  }
   if (!response.ok) {
     const error = new Error(`${method} HTTP ${response.status}`);
     error.transient = true;

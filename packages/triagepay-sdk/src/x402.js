@@ -41,7 +41,29 @@ export function buildPaymentPayload(requirement, proof) {
   };
 }
 
-export async function payPerCall({ fetchImpl = fetch, url, body, payer, network, init = {} }) {
+const MAX_PENDING_RETRIES = 40;
+const DEFAULT_PENDING_DELAY_MS = 2000;
+
+const defaultSleep = (ms) => new Promise((resolve) => globalThis.setTimeout(resolve, ms));
+
+function settlementPending(response) {
+  const raw = response.status === 402 && response.headers.get("payment-response");
+  if (!raw) return false;
+  try {
+    return decodeHeader(raw).errorReason === "settlement_pending";
+  } catch {
+    return false;
+  }
+}
+
+function pendingDelayMs(response) {
+  const seconds = Number(response.headers.get("retry-after") || Number.NaN);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : DEFAULT_PENDING_DELAY_MS;
+}
+
+export async function payPerCall({
+  fetchImpl = fetch, url, body, payer, network, init = {}, maxPendingRetries = MAX_PENDING_RETRIES, sleep = defaultSleep,
+}) {
   const payload = JSON.stringify(body ?? {});
   const headers = { "content-type": "application/json", ...(init.headers || {}) };
   const first = await fetchImpl(url, { ...init, method: "POST", headers, body: payload });
@@ -53,6 +75,11 @@ export async function payPerCall({ fetchImpl = fetch, url, body, payer, network,
     ...headers,
     "payment-signature": encodeHeader(buildPaymentPayload(requirement, proof)),
   };
-  const second = await fetchImpl(url, { ...init, method: "POST", headers: secondHeaders, body: payload });
-  return { response: second, paid: true, proof, requirement };
+  const sendProof = () => fetchImpl(url, { ...init, method: "POST", headers: secondHeaders, body: payload });
+  let response = await sendProof();
+  for (let retries = 0; retries < maxPendingRetries && settlementPending(response); retries += 1) {
+    await sleep(pendingDelayMs(response));
+    response = await sendProof();
+  }
+  return { response, paid: true, proof, requirement };
 }

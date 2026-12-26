@@ -81,7 +81,7 @@ in the key:
 | 2026-11-12 | Probe with a capped key: 1 call, 4 tokens | HTTP 200 | under USD 0.0001 |
 | 2026-11-12 | Spike, first attempt, 40 calls | 30 HTTP 400 (`uniqueItems`, unknown model id) and 10 empty replies (reasoning budget) | USD 0.00 |
 | 2026-11-12 | Spike, 10 rows x 5 models | Table above | USD 0.0962 |
-| 2026-11-12 | Cassettes: the demo envelope and the 4 demo findings (synthetic) | Recorded to `triage-model/cassettes/`; replayed by `tests/test_committed_cassettes.py` | about USD 0.001 |
+| 2026-11-12 | Cassettes: the demo envelope and the 4 demo findings (synthetic) | Recorded to `triage-model/cassettes/`; replayed by `triage-model/tests/test_committed_cassettes.py` | about USD 0.001 |
 
 ## Cassettes
 

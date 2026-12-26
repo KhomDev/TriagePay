@@ -107,6 +107,7 @@ pub struct StoredAgent {
 struct TokenCap {
     token: AccountId,
     max_balance: u128,
+    // Counts ft_transfer_call deposits only. Not a balance: ask the token with ft_balance_of.
     custody: u128,
 }
 

@@ -11,7 +11,11 @@ attaching 1 yoctoNEAR:
   with reason `new_payee`, instead of `ERR_PAYEE_NOT_ALLOWED`.
 - `approval_threshold`: an allowlisted amount strictly above this value is
   queued with reason `above_threshold`. Zero disables that rule. An amount
-  equal to the threshold still pays.
+  equal to the threshold still pays. It is one number in atomic units for
+  every token, so on a wallet that allows USDC (6 decimals) and wNEAR (24)
+  a threshold sized for one is wrong for the other. It is checked per
+  payment: an agent can send several payments at or below it, up to the
+  daily cap, without a hold.
 
 The per-call cap, the daily cap, the token allowlist, pause, and revocation
 are checked before anything is queued. A hold is checked, not reserved: it

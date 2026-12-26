@@ -441,6 +441,22 @@ fn callback_success_keeps_spend_and_emits_settled() {
 }
 
 #[test]
+fn callback_success_with_a_return_value_keeps_the_spend() {
+    let mut w = setup();
+    as_agent().set();
+    pay(&mut w, PER_CALL);
+    assert!(complete(
+        &mut w,
+        PromiseResult::Successful(b"true".to_vec()),
+        PER_CALL,
+        DAY0,
+        T0
+    ));
+    assert_eq!(w.get_spent(agent()), U128(PER_CALL));
+    assert_eq!(event_names(), vec!["pay_settled"]);
+}
+
+#[test]
 fn callback_failure_releases_the_reservation() {
     let mut w = setup();
     as_agent().set();
@@ -1754,4 +1770,146 @@ fn a_failed_payment_leaves_custody_alone() {
     pay_token(&mut w, usdc(), PER_CALL);
     assert!(!complete(&mut w, PromiseResult::Failed, PER_CALL, DAY0, T0));
     assert_eq!(w.get_config().deposit_caps[0].custody, U128(DAILY));
+}
+
+fn held_stranger_payment(amount: u128) -> PolicyWallet {
+    let mut w = setup();
+    enable_review(&mut w, 0);
+    as_agent().set();
+    settle(w.pay(usdc(), acc("stranger.near"), U128(amount), None));
+    assert_eq!(w.get_pending().len(), 1);
+    w
+}
+
+#[test]
+#[should_panic(expected = "ERR_TOKEN_NOT_ALLOWED")]
+fn approve_refuses_a_token_removed_after_the_hold() {
+    let mut w = held_stranger_payment(10);
+    as_owner().set();
+    w.set_tokens(vec![dai()]);
+    w.approve_payment(U64(0)).detach();
+}
+
+#[test]
+#[should_panic(expected = "ERR_NOT_PENDING")]
+fn approve_refuses_a_hold_that_has_expired() {
+    let mut w = held_stranger_payment(10);
+    as_owner().at(T0 + HOLD_TTL_NS).set();
+    w.approve_payment(U64(0)).detach();
+}
+
+#[test]
+fn approve_works_until_the_last_nanosecond_before_expiry() {
+    let mut w = held_stranger_payment(10);
+    as_owner().at(T0 + HOLD_TTL_NS - 1).set();
+    w.approve_payment(U64(0)).detach();
+    assert!(w.get_pending().is_empty());
+}
+
+#[test]
+#[should_panic(expected = "ERR_PER_CALL_LIMIT")]
+fn approve_applies_a_per_call_limit_lowered_after_the_hold() {
+    let mut w = held_stranger_payment(PER_CALL);
+    as_owner().set();
+    w.set_agent(agent(), U128(PER_CALL - 1), U128(DAILY), vec![gateway()]);
+    w.approve_payment(U64(0)).detach();
+}
+
+#[test]
+fn approval_the_next_day_reserves_and_releases_in_the_approval_day() {
+    let mut w = held_stranger_payment(10);
+    let next_day = (DAY0 + 1) * NANOS_PER_DAY;
+    assert!(next_day - T0 < HOLD_TTL_NS);
+    as_owner().at(next_day).set();
+    w.approve_payment(U64(0)).detach();
+    let (callback, _, args) = function_call(&get_created_receipts()[1]);
+    assert_eq!(callback, "on_pay_complete");
+    assert!(args.contains(&format!(r#""window_index":"{}""#, DAY0 + 1)));
+}
+
+#[test]
+fn the_wallet_queue_stops_at_its_capacity_across_agents() {
+    let mut w = setup();
+    enable_review(&mut w, 0);
+    let agents: Vec<AccountId> = (0..3).map(|i| acc(&format!("agent{i}.near"))).collect();
+    as_owner().set();
+    for id in &agents {
+        w.set_agent(id.clone(), U128(PER_CALL), U128(DAILY), vec![gateway()]);
+    }
+    for index in 0..MAX_PENDING {
+        Ctx::new(agents[index / 3].clone()).set();
+        settle(w.pay(usdc(), acc("stranger.near"), U128(1), None));
+    }
+    Ctx::new(agents[2].clone()).set();
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        settle(w.pay(usdc(), acc("stranger.near"), U128(1), None));
+    }));
+    let message = *refused.unwrap_err().downcast::<String>().unwrap();
+    assert!(message.contains("ERR_REVIEW_QUEUE_FULL"), "{message}");
+    assert_eq!(w.get_pending().len(), MAX_PENDING);
+}
+
+fn usdc_wallet_holding(amount: u128) -> PolicyWallet {
+    let native: AccountId = USDC_MAINNET.parse().unwrap();
+    as_self().set();
+    let mut w = PolicyWallet::new(owner(), vec![native.clone()]);
+    Ctx::new(native).set();
+    settle_deposit(w.ft_on_transfer(owner(), U128(amount), String::new()));
+    w
+}
+
+fn settle_deposit(result: PromiseOrValue<U128>) {
+    assert!(matches!(result, PromiseOrValue::Value(U128(0))));
+}
+
+#[test]
+fn removing_and_readding_a_token_keeps_its_deposit_count() {
+    let native: AccountId = USDC_MAINNET.parse().unwrap();
+    let mut w = usdc_wallet_holding(BETA_USDC_CAP);
+    as_owner().set();
+    w.set_tokens(vec![dai()]);
+    w.set_tokens(vec![native.clone()]);
+    Ctx::new(native).set();
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        settle_deposit(w.ft_on_transfer(owner(), U128(1), String::new()));
+    }));
+    assert!(refused.is_err());
+}
+
+#[test]
+fn a_withdrawal_frees_deposit_headroom_and_a_failed_one_does_not() {
+    let native: AccountId = USDC_MAINNET.parse().unwrap();
+    let mut w = usdc_wallet_holding(BETA_USDC_CAP);
+    as_self().set_with_result(PromiseResult::Failed);
+    assert!(!w.on_withdraw_complete(native.clone(), U128(5), owner()));
+    assert_eq!(w.get_config().deposit_caps[0].custody, U128(BETA_USDC_CAP));
+    as_self().set_with_result(PromiseResult::Successful(vec![]));
+    assert!(w.on_withdraw_complete(native, U128(5), owner()));
+    assert_eq!(
+        w.get_config().deposit_caps[0].custody,
+        U128(BETA_USDC_CAP - 5)
+    );
+}
+
+#[test]
+#[should_panic(expected = "ERR_SELF_ACCOUNT")]
+fn set_agent_rejects_wallet_as_agent() {
+    let mut w = setup();
+    as_owner().set();
+    w.set_agent(wallet(), U128(PER_CALL), U128(DAILY), vec![gateway()]);
+}
+
+// The mocked runtime does not enforce #[private], so the attribute itself is checked.
+#[test]
+fn every_callback_is_private() {
+    let source = include_str!("lib.rs").replace("\r\n", "\n");
+    let callbacks: Vec<_> = source.match_indices("    pub fn on_").collect();
+    assert_eq!(callbacks.len(), 3);
+    for (at, _) in callbacks {
+        assert!(
+            source[..at].ends_with("    #[private]\n"),
+            "{}",
+            &source[at..at + 40]
+        );
+    }
 }

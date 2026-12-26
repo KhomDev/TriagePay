@@ -478,3 +478,21 @@ fn two_success_callbacks_count_two_wallets() {
     );
     assert_eq!(f.get_config().wallets_created, 2);
 }
+
+// The mocked runtime does not enforce #[private], so the attribute itself is checked.
+#[test]
+fn the_initializer_and_every_callback_are_private() {
+    let source = include_str!("lib.rs").replace("\r\n", "\n");
+    let guarded: Vec<_> = source
+        .match_indices("    pub fn on_")
+        .chain(source.match_indices("    pub fn new("))
+        .collect();
+    assert_eq!(guarded.len(), 3);
+    for (at, _) in guarded {
+        assert!(
+            source[..at].ends_with("    #[private]\n"),
+            "{}",
+            &source[at..at + 40]
+        );
+    }
+}

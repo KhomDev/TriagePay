@@ -125,3 +125,108 @@ test("erc20 calldata uses the transfer selector and the sign request is not sent
   assert.match(BASE_SEPOLIA_USDC, /^0x[0-9a-fA-F]{40}$/);
   assert.throws(() => ecdsaSignRequest({ payloadHex: "abcd" }));
 });
+
+test("an amount that is not a bigint or a decimal digit string is refused", () => {
+  const amountOf = (amount) => policyPayCall({ wallet: "w", token: "t", receiverId: "p", amount }).args.amount;
+  assert.equal(amountOf(100000000000000000001n), "100000000000000000001");
+  assert.equal(amountOf("100000000000000000001"), "100000000000000000001");
+  const roundedByJson = JSON.parse("100000000000000000001");
+  for (const amount of [roundedByJson, 1e21, 5, true, ["5"], "0x10", " 7 ", "", null, undefined]) {
+    assert.throws(() => amountOf(amount), /digit string/, String(amount));
+  }
+});
+
+test("the NEAR AI tool refuses a JSON number instead of paying a rounded amount", async () => {
+  let signed = 0;
+  const tool = nearAiPaymentTool({ wallet: "w", token: "t", sign: async () => { signed += 1; return "h"; } });
+  await assert.rejects(tool.execute(JSON.parse('{"receiver_id":"p","amount":100000000000000000001}')), /digit string/);
+  assert.equal(signed, 0);
+});
+
+function requirementFor(overrides = {}) {
+  return {
+    scheme: "exact",
+    network: "near:testnet",
+    amount: "250000",
+    asset: "usdc.testnet",
+    payTo: "gateway.testnet",
+    extra: { assetTransferMethod: "near-tx-proof", paymentFlow: "upfront", memo: "memo-9" },
+    ...overrides,
+  };
+}
+
+function countingPayer(options = {}) {
+  const signed = [];
+  const payer = createPolicyPayer({
+    wallet: "wallet.testnet",
+    signerId: "agent.testnet",
+    sign: async (call) => { signed.push(call); return "h"; },
+    ...options,
+  });
+  return { payer, signed };
+}
+
+test("a payer pinned to one token never pays a requirement priced in another", async () => {
+  const { payer, signed } = countingPayer({ token: "wrap.testnet" });
+  await assert.rejects(payer(requirementFor()), /priced in usdc\.testnet/);
+  assert.equal(signed.length, 0);
+  await payer(requirementFor({ asset: "wrap.testnet" }));
+  assert.equal(signed[0].args.token, "wrap.testnet");
+});
+
+test("a requirement memo the wallet cannot carry whole is refused before paying", async () => {
+  const { payer, signed } = countingPayer();
+  const extra = requirementFor().extra;
+  await assert.rejects(payer(requirementFor({ extra: { ...extra, memo: "m".repeat(257) } })), /memo is longer than 256 bytes/);
+  assert.equal(signed.length, 0);
+  await payer(requirementFor({ extra: { ...extra, memo: "m".repeat(256) } }));
+  assert.equal(signed[0].args.memo.length, 256);
+});
+
+function serverAnswering(replies) {
+  const proofs = [];
+  let paidRequests = 0;
+  const fetchImpl = async (_url, init) => {
+    const proof = init.headers["payment-signature"];
+    if (!proof) {
+      const required = encodeHeader({ x402Version: 2, accepts: [requirementFor()] });
+      return { status: 402, headers: new globalThis.Headers({ "payment-required": required }) };
+    }
+    proofs.push(proof);
+    const reply = replies[Math.min(paidRequests, replies.length - 1)];
+    paidRequests += 1;
+    return { status: reply.status, headers: new globalThis.Headers(reply.headers || {}) };
+  };
+  return { fetchImpl, proofs };
+}
+
+const PENDING = {
+  status: 402,
+  headers: { "payment-response": encodeHeader({ success: false, errorReason: "settlement_pending" }), "retry-after": "3" },
+};
+
+test("payPerCall retries the same proof while settlement is pending, and pays once", async () => {
+  const { payer, signed } = countingPayer();
+  const { fetchImpl, proofs } = serverAnswering([PENDING, PENDING, { status: 200 }]);
+  const waits = [];
+  const result = await payPerCall({ url: "http://api.local", body: {}, payer, fetchImpl, sleep: async (ms) => { waits.push(ms); } });
+  assert.equal(result.response.status, 200);
+  assert.equal(signed.length, 1);
+  assert.equal(proofs.length, 3);
+  assert.equal(new Set(proofs).size, 1);
+  assert.deepEqual(waits, [3000, 3000]);
+});
+
+test("payPerCall stops after maxPendingRetries and does not retry a final refusal", async () => {
+  const pending = serverAnswering([PENDING]);
+  const stopped = await payPerCall({
+    url: "http://api.local", body: {}, payer: countingPayer().payer, fetchImpl: pending.fetchImpl, maxPendingRetries: 2, sleep: async () => {},
+  });
+  assert.equal(stopped.response.status, 402);
+  assert.equal(stopped.proof.tx_hash, "h");
+  assert.equal(pending.proofs.length, 3);
+  const refusal = { status: 402, headers: { "payment-response": encodeHeader({ success: false, errorReason: "amount_mismatch" }) } };
+  const refused = serverAnswering([refusal]);
+  await payPerCall({ url: "http://api.local", body: {}, payer: countingPayer().payer, fetchImpl: refused.fetchImpl, sleep: async () => {} });
+  assert.equal(refused.proofs.length, 1);
+});

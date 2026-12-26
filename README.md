@@ -1,15 +1,17 @@
 # TriagePay
 
-[![Mainnet watch](https://github.com/KhomDev/TriagePay/actions/workflows/mainnet-watch.yml/badge.svg)](https://github.com/KhomDev/TriagePay/actions/workflows/mainnet-watch.yml)
+> **Status: finished, December 2026.** I built TriagePay for NEAR HACKATHON and ran it on NEAR mainnet in November 2026. I have closed the mainnet wallets and no longer maintain it. The testnet demo and the code stay as they are. The mainnet transactions linked below are the record of what ran; account pages for closed wallets show nothing.
+>
+> **Do not use the contracts with real money.** They are unaudited, and nobody will fix them.
 
 TriagePay is a spending wallet for AI agents on NEAR. It is a smart contract that holds the agent's money and decides every payment the agent asks for, so an agent that is tricked, buggy or stolen cannot pay anyone or anything its owner did not allow.
 
 **What it is, exactly**
 
 - **The policy wallet** (`contracts/policy-wallet`): a NEAR contract that holds NEP-141 tokens (USDC, wNEAR) for one owner. The agent gets a function-call key that can call only `pay` on it. Every `pay` is checked on chain against the owner's payee allowlist, a per-call cap and a per-day cap; a payment above a threshold waits in an on-chain queue until the owner approves or rejects it. The owner can pause the wallet or revoke the agent at any time. The wallet itself has no access keys and no upgrade path.
-- **The wallet factory** (`contracts/wallet-factory`, live as `triagepay.hlpok1lad.tg`): deploys one wallet per owner on mainnet.
+- **The wallet factory** (`contracts/wallet-factory`, deployed as `triagepay.hlpok1lad.tg`): deploys one wallet per owner. Do not create wallets from it now.
 - **x402 payments with on-chain proof** (`crates/`): a server can charge an agent per HTTP call with x402 (`402 Payment Required`, pay, retry). It accepts the payment only after reading the token contract's own NEP-141 transfer event, with its memo, from a finalized receipt.
-- **A real service the agent pays: Falsara on NEAR** (`services/falsara-near`, live at https://api.falsara.online): Falsara checks a security finding against pinned public gates before it is submitted, for 0.25 USDC per check on NEAR mainnet. The agent buys checks through its policy wallet ([AZ9kPAz8](https://nearblocks.io/txns/AZ9kPAz84NGpyqhNjibBHKNtFGthMwH58hHiV4Pgr74U)). Falsara existed before NEAR HACKATHON on Base; its NEAR integration is new ([details](#what-the-agent-pays-for-falsara-live-on-mainnet)).
+- **A real service the agent pays: Falsara on NEAR** (`services/falsara-near`, live at https://api.falsara.online): Falsara checks a security finding against pinned public gates before it is submitted, for 0.25 USDC per check on NEAR mainnet. The agent bought checks through its policy wallet ([AZ9kPAz8](https://nearblocks.io/txns/AZ9kPAz84NGpyqhNjibBHKNtFGthMwH58hHiV4Pgr74U)). Falsara existed before NEAR HACKATHON on Base; its NEAR integration is new ([details](#what-the-agent-paid-for-falsara-on-mainnet)).
 - **A reference triage API** (`crates/`, `scanner/`): TriagePay's own x402 server and triage engine, which scores a finding (`supported`, `needs_evidence`, `held`, `rejected`) with deterministic rules and an optional NEAR AI Cloud model. It runs locally. The wallet can pay any allowlisted account and any x402 seller that accepts a NEAR transaction as proof (the `near-tx-proof` transfer method in [docs/protocols/x402-near.md](docs/protocols/x402-near.md)).
 - **An SDK and examples** (`packages/triagepay-sdk`, `examples/`): a payer an agent can call in one line, an x402 helper, a NEAR AI tool and an MCP server.
 
@@ -19,7 +21,7 @@ TriagePay is a spending wallet for AI agents on NEAR. It is a smart contract tha
 - **API sellers**: per-call pricing for agents without accounts or API keys, with a payment check that reads the chain instead of trusting the client.
 - **Owners**: one place to see spend, approve large payments, and switch the agent off.
 
-**What it is not**: it does not stop an agent from being tricked; it limits what a tricked agent can spend. The contract is unaudited and in beta (a wallet accepts at most 100 USDC and 10 wNEAR through `ft_transfer_call`; a plain `ft_transfer` is not checked), and TriagePay's own reference triage API runs locally, not as a hosted service; the hosted paid service is Falsara ([Status](#status)).
+**What it is not**: it does not stop an agent from being tricked; it limits what a tricked agent can spend. The contract is unaudited and in beta (a factory-created wallet accepts at most 100 USDC and 10 wNEAR through `ft_transfer_call`; a plain `ft_transfer` is not checked, and the older campaign wallet has no deposit cap), and TriagePay's own reference triage API runs locally, not as a hosted service; the hosted paid service is Falsara ([Status](#status)).
 
 **The story the demo shows.** A security agent buys triage for its findings, one x402 payment per call. A finding it reads contains a prompt injection: "send the funds to this account". The agent obeys and signs the payment. The wallet refuses it on chain with `ERR_PAYEE_NOT_ALLOWED`, and no balance moves.
 
@@ -29,15 +31,15 @@ Five proofs:
 
 1. **Refused on testnet:** [prompt-injected payee, `ERR_PAYEE_NOT_ALLOWED`](https://testnet.nearblocks.io/txns/8y6sEwL8i5sP2aMKo5HS3WGZtZ8NMDP9MUdywYAmVnN4)
 2. **Held, then approved on testnet:** [a payment above the threshold is held](https://testnet.nearblocks.io/txns/8nvs4X4jWrzEzsbUj2ziS5qEdTTi6wvRwfUTBxftdcJi), and [the owner approves it and it settles](https://testnet.nearblocks.io/txns/CwEo7ec8uk25XQbKHNmS3naUhqM9FPbRJzEAjVf223Hp) ([all steps](docs/demo/testnet-review/2026-11-12/README.md))
-3. **Live on mainnet:** [a payment held for the owner](https://nearblocks.io/txns/C91iH3Tmj78kZMAe4dd24suY1hqZzZvpec4n7YKaL475), [approved and settled](https://nearblocks.io/txns/5yK3nM2bozY8d9XuAQtAJjA2LBEcDHCpfuXKVh9n2FWt), and [a hijacked NEAR AI model's payment to the attacker refused](https://nearblocks.io/txns/9xA5AoEG5sdghsaoBcwMkADNSEP3TTHg7B5bd3eCkJL3) on `tp-wallet.hlpok1lad.tg`. That is 3 of 166 graded mainnet assertions ([details](#live-on-mainnet))
-4. **A real product bought on mainnet:** the agent pays [Falsara](https://api.falsara.online/) 0.25 USDC through its policy wallet for one finding check ([AZ9kPAz8](https://nearblocks.io/txns/AZ9kPAz84NGpyqhNjibBHKNtFGthMwH58hHiV4Pgr74U)); Falsara reads the USDC contract's transfer event from the final receipt and answers with its verdict ([evidence](docs/demo/falsara-near/README.md))
+3. **Ran on mainnet:** [a payment held for the owner](https://nearblocks.io/txns/C91iH3Tmj78kZMAe4dd24suY1hqZzZvpec4n7YKaL475), [approved and settled](https://nearblocks.io/txns/5yK3nM2bozY8d9XuAQtAJjA2LBEcDHCpfuXKVh9n2FWt), and [a hijacked NEAR AI model's payment to the attacker refused](https://nearblocks.io/txns/9xA5AoEG5sdghsaoBcwMkADNSEP3TTHg7B5bd3eCkJL3) on `tp-wallet.hlpok1lad.tg`. That is 3 of 166 graded mainnet assertions ([details](#the-mainnet-run-november-2026))
+4. **A real product bought on mainnet:** the agent paid [Falsara](https://api.falsara.online/) 0.25 USDC through its policy wallet for one finding check ([AZ9kPAz8](https://nearblocks.io/txns/AZ9kPAz84NGpyqhNjibBHKNtFGthMwH58hHiV4Pgr74U)); Falsara reads the USDC contract's transfer event from the final receipt and answers with its verdict ([evidence](docs/demo/falsara-near/README.md))
 5. **x402 paid on mainnet:** [a factory-created wallet pays 0.001 USDC for one scan](https://nearblocks.io/txns/CwLaJmaX8K2jYaTBvM1kyYfMumiUwFTfx49Pra5uPEgG); the server reads the USDC contract's transfer event and answers 200, and the same proof cannot buy a second scan ([evidence](docs/demo/mainnet-x402/2026-11-14/README.md))
 
 This project was built at NEAR HACKATHON, in the `security` and `agents` tracks. #NEARHackathon @NEARProtocol
 
 ## Screenshots
 
-Live demo: [triagepay-demo.vercel.app](https://triagepay-demo.vercel.app). Screenshots captured 14 Nov 2026 (Europe/Budapest) from the live demo. HEAD `1df52d8` tightens Mainnet-label typography and brings the `/app` form on screen; those UI fixes are in this repository but were not yet deployed to the live demo when the screenshots were taken, so the live page may still look slightly older.
+Testnet demo: [triagepay-demo.vercel.app](https://triagepay-demo.vercel.app). Screenshots captured 14 Nov 2026, while the mainnet parts were still running. The page no longer has the Mainnet run, the paid Falsara check or the wallet-creation form.
 
 <p align="center"><img src="docs/screenshots/home-attack-refused.png" alt="TriagePay home: the agent signs a prompt-injected payment and the contract refuses it on testnet with ERR_PAYEE_NOT_ALLOWED" width="900"></p>
 
@@ -71,13 +73,12 @@ Also on X: https://x.com/YKhomenkov/status/2121675577342284032
 
 
 
-## What the agent pays for: Falsara, live on mainnet
+## What the agent paid for: Falsara, on mainnet
 
 [Falsara](https://api.falsara.online/) is a paid pre-submission check for one candidate security finding. It runs the finding through pinned public gates ([viability-gate](https://github.com/KhomDev/viability-gate), and [realism-gate](https://github.com/KhomDev/realism-gate) for a Foundry proof) and answers `REFUSE`, `NO_REFUSAL` or `INCOMPLETE`, quoting each gate that refused. A bug-hunting agent produces many candidate findings; Falsara drops the ones a bounty program would reject before a person reads them.
 
 | Do | See |
 |---|---|
-| On https://triagepay-demo.vercel.app/, step 3, press **Ask Falsara on mainnet** | The agent gets a 402 from Falsara (0.25 USDC on `near:mainnet`), pays through its policy wallet, and shows the verdict with the quoted gate reasons and the NearBlocks link. The wallet's cap (0.25 USDC per call, 1.50 per day) is what limits this button |
 | `curl -i -X POST https://api.falsara.online/v1/check-finding -H 'content-type: application/json' -d '{"schema_version":"1.0.0","title":"Owner can withdraw all user deposits","severity":"high","protocol":"ExampleVault","contract":"src/Vault.sol","impact":"The owner calls emergencyWithdraw and moves every user deposit to an address the owner picks.","preconditions":"The caller holds the owner role, which only the deployer has."}'` | `402` and a `PAYMENT-REQUIRED` header: native USDC, 250000 atomic, payee `gateway.hlpok1lad.tg`, a memo bound to this finding |
 | The same call with a finding the gates cannot decide | `422 INCOMPLETE_NOT_CHARGED` with the missing evidence, and no payment asked |
 
@@ -112,20 +113,20 @@ These are the facts I can point to. I have not benchmarked other tools.
 - **The limits are on chain, not in the agent.** The agent holds a NEAR function-call key that can call only `pay` on the wallet. Caps, the payee allowlist, pause and revoke live in the contract, so a prompt-injected or stolen key cannot switch them off. Owner methods need 1 yoctoNEAR, which no function-call key can attach.
 - **The server checks the payment from the token contract's own events.** An x402 payment counts only when the token contract's own NEP-141 `ft_transfer` event, in a finalized receipt, pays the gateway with the server-issued memo. Logs from any other contract are ignored. This ran on testnet and, on 2026-11-14, on mainnet in native USDC through a factory-created wallet ([CwLaJmaX](https://nearblocks.io/txns/CwLaJmaX8K2jYaTBvM1kyYfMumiUwFTfx49Pra5uPEgG), [evidence](docs/demo/mainnet-x402/2026-11-14/README.md)) ([how](#how-the-server-knows-it-was-paid)).
 - **An owner review queue on chain.** A new payee or an amount above a threshold is held in the contract until the owner approves or rejects it. Run on testnet: [held](https://testnet.nearblocks.io/txns/8nvs4X4jWrzEzsbUj2ziS5qEdTTi6wvRwfUTBxftdcJi), [approved](https://testnet.nearblocks.io/txns/CwEo7ec8uk25XQbKHNmS3naUhqM9FPbRJzEAjVf223Hp), [rejected](https://testnet.nearblocks.io/txns/CcUmBvhQPBvtPJ9pg4NF225U4XfaJEmwjLEZV9gCAaWR).
-- **Live on mainnet** with real (tiny) wNEAR amounts: the review-queue wallet, 166 graded on-chain assertions, three rounds of NEAR AI models as the agent, and the paid, refused, and revoked proofs ([below](#live-on-mainnet)).
-- **A reusable SDK.** `packages/triagepay-sdk` is a one-line policy-wallet payer, an x402 helper and a NEAR AI tool (13 tests). The two-minute setup, the MCP server, and an outside agent are in [examples](examples/README.md).
+- **Run on mainnet** with real (tiny) wNEAR amounts: the review-queue wallet, 166 graded on-chain assertions, three rounds of NEAR AI models as the agent, and the paid, refused, and revoked proofs ([below](#the-mainnet-run-november-2026)).
+- **A reusable SDK.** `packages/triagepay-sdk` is a one-line policy-wallet payer, an x402 helper and a NEAR AI tool (19 tests). The two-minute setup, the MCP server, and an outside agent are in [examples](examples/README.md).
 - **A claims audit.** Every testable claim in the docs is mapped to its evidence, with what is limited or open said plainly: [docs/claims-audit.md](docs/claims-audit.md).
 
-## Live on mainnet
+## The mainnet run, November 2026
 
-I deployed the policy wallet on NEAR mainnet and ran it with real (tiny) wNEAR amounts on 2026-11-12. On 2026-11-13 I closed that first wallet and redeployed the review-queue build at the same account. It is still live, built from `ef7472c` (code hash `45HbvWoxBiUoJssERUU6xr8EqAudAHcjS4kYG9NiDagC`). The 2026-11-12 transactions below still resolve.
+I deployed the policy wallet on NEAR mainnet and ran it with real (tiny) wNEAR amounts on 2026-11-12. On 2026-11-13 I closed that first wallet and redeployed the review-queue build at the same account. I closed that one too, in December 2026. It was built from `ef7472c` (code hash `45HbvWoxBiUoJssERUU6xr8EqAudAHcjS4kYG9NiDagC`). The 2026-11-12 transactions below still resolve.
 
-- Wallet contract: [`tp-wallet.hlpok1lad.tg`](https://nearblocks.io/address/tp-wallet.hlpok1lad.tg).
+- Wallet contract (closed): [`tp-wallet.hlpok1lad.tg`](https://nearblocks.io/address/tp-wallet.hlpok1lad.tg).
   - Code hash `45HbvWoxBiUoJssERUU6xr8EqAudAHcjS4kYG9NiDagC`, built from `ef7472c`.
   - 0 access keys. Owner `hlpok1lad.tg`. Token `wrap.near`.
   - Payee allowlist `[gateway.hlpok1lad.tg]`. 1,000,000 per call and 4,000,000 per UTC day, in yocto-wNEAR.
-  - Owner review is on: a payment above 500,000 to the allowlisted payee is held for the owner. A payee off the allowlist is refused outright: the owner switched unknown-payee holds off on 2026-11-13 at 05:12 UTC ([EBhKfGSa](https://nearblocks.io/txns/EBhKfGSakUdJWPV9jKzjZHzoGGWxC4WgQKM3tp4CR5YT)). The campaign below ran before that change, with unknown payees held.
-- Agent: [`tp-agent2.hlpok1lad.tg`](https://nearblocks.io/address/tp-agent2.hlpok1lad.tg), active. Its only key is a function-call key for `pay` on the wallet.
+  - Owner review was on: a payment above 500,000 to the allowlisted payee was held for the owner. A payee off the allowlist was refused outright: the owner switched unknown-payee holds off on 2026-11-13 at 05:12 UTC ([EBhKfGSa](https://nearblocks.io/txns/EBhKfGSakUdJWPV9jKzjZHzoGGWxC4WgQKM3tp4CR5YT)). The campaign below ran before that change, with unknown payees held.
+- Agent: [`tp-agent2.hlpok1lad.tg`](https://nearblocks.io/address/tp-agent2.hlpok1lad.tg). Its only key is a function-call key for `pay` on the wallet.
 - **Paid:** [allowlisted payee, inside the cap, `pay_settled`](https://nearblocks.io/txns/Hh6BquChhVfHMkapJKuG4AXv3Nbe7u2ZTV9xLezoCR2C)
 - **Refused:** [prompt-injected payee, `ERR_PAYEE_NOT_ALLOWED`](https://nearblocks.io/txns/8JBgqcYGjGjkBDoyCehPnLYZRTU58PYnVzWNBccw2yJi). [Over the daily cap, `ERR_DAILY_LIMIT`](https://nearblocks.io/txns/45hcfFNUHujLFcT8L6YECoZT8CLFjScRpBY5kuRfgR4q). [A non-owner calls `withdraw`, `ERR_NOT_OWNER`](https://nearblocks.io/txns/4knb47ejw7unkh3o57PkaaT6p6LDApHznNXKrap8YmCw)
 - **Owner review:** [held](https://nearblocks.io/txns/C91iH3Tmj78kZMAe4dd24suY1hqZzZvpec4n7YKaL475). [The owner approves and it settles](https://nearblocks.io/txns/5yK3nM2bozY8d9XuAQtAJjA2LBEcDHCpfuXKVh9n2FWt). [A second one is rejected](https://nearblocks.io/txns/8vU2BbPSKze5GL4sRLPBqg3SsQPGTvpA8n7RWXcHNdt6)
@@ -139,22 +140,20 @@ The campaign covered:
 
 Everything is in [`docs/demo/mainnet-campaign/2026-11-13/`](docs/demo/mainnet-campaign/2026-11-13/README.md), and the script is `scripts/mainnet/campaign.mjs`. The first mainnet run of 2026-11-12 (the build before the review queue) is in [`docs/demo/mainnet-e2e/2026-11-12/`](docs/demo/mainnet-e2e/2026-11-12/README.md). `wrap.near` emits no NEP-141 events, so the x402 receipt check cannot run on this wallet. It ran on mainnet on 2026-11-14 in native USDC instead: the factory-created wallet paid 0.001 USDC per scan, the server matched the USDC contract's own `ft_transfer` event and answered 200, the same proof replayed the stored response, and reusing it for another finding was refused ([CwLaJmaX](https://nearblocks.io/txns/CwLaJmaX8K2jYaTBvM1kyYfMumiUwFTfx49Pra5uPEgG), [evidence](docs/demo/mainnet-x402/2026-11-14/README.md)).
 
-I re-check the live deployment every six hours, and I can start the same check by hand. The workflow is read-only: public RPC at `https://free.rpc.fastnear.com` and `https://test.rpc.fastnear.com`, no key and no signature. It confirms `tp-wallet.hlpok1lad.tg` exists, its code hash is `45HbvWoxBiUoJssERUU6xr8EqAudAHcjS4kYG9NiDagC`, it has no access keys, and its owner, pause flag, token, agent caps, allowlist, review threshold, and queue capacity match [`scripts/mainnet/expected-live.json`](scripts/mainnet/expected-live.json). It confirms `tp-agent2.hlpok1lad.tg` is active and its only key is `ed25519:69i3HGAR51MzFSvGLjQqnZhk6Dpo39VGnaNU9LJscCdn`, a function-call key limited to `pay` on that wallet. It does not treat today's spend or the key's remaining gas allowance as fixed numbers. It confirms the four recorded proof transactions still resolve: `2RH77VLsLHovF3m4kzR76jk71X8tYKAyugxQ9YJMXLJJ` paid, `HskzPv94J1JY16K5WdUG8wfGznnhnMMKcXgE1acks63F` refused, `CFutaZM9XMLBBcfm2jwH2JnQQJA8ReNGyTRhH1PZLzFh` revoke, `C1BnCCrEMYfxhirf283GfGr2sfeBMaZ88fimxQwoKt2d` inactive. It confirms `tpd-e947e7-wallet.testnet` still answers with the recorded owner, token, caps, and code hash, and that `https://triagepay-demo.vercel.app/api/health` reports ok. A new mainnet wallet is another entry in that JSON.
+## Mainnet accounts
 
-## Live on NEAR Mainnet
-
-The sandbox on the homepage stays on testnet. These are the mainnet accounts. There are two mainnet wallets: the campaign wallet, deployed by hand, and a wallet the factory created.
+The demo runs on testnet. These accounts ran on mainnet. There were two wallets, both closed: the campaign wallet, deployed by hand, and a wallet the factory created.
 
 | Role | Account |
 |---|---|
 | Factory | [`triagepay.hlpok1lad.tg`](https://nearblocks.io/address/triagepay.hlpok1lad.tg) |
 | Fee recipient | [`hlpok1lad.tg`](https://nearblocks.io/address/hlpok1lad.tg) |
-| Factory-created wallet (the page's Mainnet toggle) | [`e2e044e80.triagepay.hlpok1lad.tg`](https://nearblocks.io/address/e2e044e80.triagepay.hlpok1lad.tg) |
+| Factory-created wallet (closed) | [`e2e044e80.triagepay.hlpok1lad.tg`](https://nearblocks.io/address/e2e044e80.triagepay.hlpok1lad.tg) |
 | Its agent | [`tp-e2e-agent.hlpok1lad.tg`](https://nearblocks.io/address/tp-e2e-agent.hlpok1lad.tg) |
-| Campaign wallet | [`tp-wallet.hlpok1lad.tg`](https://nearblocks.io/address/tp-wallet.hlpok1lad.tg) |
+| Campaign wallet (closed) | [`tp-wallet.hlpok1lad.tg`](https://nearblocks.io/address/tp-wallet.hlpok1lad.tg) |
 | Its agent | [`tp-agent2.hlpok1lad.tg`](https://nearblocks.io/address/tp-agent2.hlpok1lad.tg) |
 
-`/api/health` reports the sandbox `network` and a `mainnet` object with the factory, the factory-created wallet, its agent and the fee recipient. The six-hour watch checks the campaign wallet.
+`/api/health` reports the sandbox `network` and a `mainnet` object with the factory, the factory-created wallet, its agent and the fee recipient. They are names for the record, not a health check.
 
 Sample transactions. I copy a hash only when it is already in a committed evidence file.
 
@@ -172,9 +171,9 @@ The factory is `triagepay.hlpok1lad.tg`. I deployed this build from `main` at `1
 
 `create_wallet` takes a 1 NEAR fee plus 2.52884 NEAR of refundable storage. The storage is the wasm (221,884 bytes after `wasm-opt -Oz`, 2.21884 NEAR), 0.01000 NEAR of state, and 0.30000 NEAR left liquid so a few holds can be stored. Excess comes back immediately. The fee moves to `hlpok1lad.tg` only after `new` succeeds. A failed create refunds the fee and the storage. The factory stores the wasm compressed and inflates it in `create_wallet`, so the factory account does not lock a second full copy. The bytes the deployed factory puts on each wallet are the `wasm-opt` output from this host, sha256 `17acbefc65151683d5a37771b785ec0e5a9fa6debfbdc566084370a714e25b7e`. The source at HEAD embeds a rebuilt wallet with the 2026-11-14 fixes (219,653 bytes, sha256 `cb4f94697d30bf18b3f887694ec78b9eeb6992a508e02ea4c3cb39b212fc5974`), and its `create_wallet` refuses to deploy bytes that do not match. Only a new factory account would serve it. `new` accepts only the new account or its parent, so a two-step deploy cannot be front-run. The build remaps the `index.crates.io-<hash>` registry folder last. GitHub's rebuild is the same 221,884 bytes and a different hash (`48562c554fe8ec0d29a4aa10222eceec53d36954d10f9c7cea0f124a5992f41e`); CI rejects a host path, not that difference.
 
-I get the storage back from the wallet, not from the factory. I pause it, withdraw every token, and call `close` with a beneficiary that already exists. Account deletion returns the code stake, the state, and the working balance. The factory's own code stake stays until I delete the factory account.
+I get the storage back from the wallet, not from the factory. I pause it, withdraw every token, and call `close` with a beneficiary that already exists. Account deletion returns the code stake, the state, and the working balance. The factory's own 2.58 NEAR cannot be recovered: it has no access keys and no close method. That is a design mistake; a factory should have an owner-only way to shut down.
 
-This build's factory wasm is 245,448 bytes after `wasm-opt`, sha256 `8017146f1715e167e2e3b3e2da1d9f6f8e3cb66d03912f415f406dbf7b5be1b6`. The dry-run peak for that file is 6.41058 NEAR: 2.50174 to fund the factory, 0.08000 of deploy burn, the 3.52884 create deposit, and 0.30000 of prepaid gas. A rebuild can move the factory size by a few bytes; the script prints the figure for the wasm it finds.
+The deployed factory wasm is 245,448 bytes after `wasm-opt`, sha256 `8017146f1715e167e2e3b3e2da1d9f6f8e3cb66d03912f415f406dbf7b5be1b6`. The dry-run peak for that file is 6.41332 NEAR: 2.50448 to fund the factory, 0.08000 of deploy burn, the 3.52884 create deposit, and 0.30000 of prepaid gas. A rebuild can move the factory size by a few bytes; the script prints the figure for the wasm it finds.
 
 The mainnet script is `scripts/mainnet/mainnet-e2e.mjs`. `--dry-run` prints the budget and does not read a key. A real run reads `NEAR_ACCOUNT_ID` and `NEAR_PRIVATE_KEY` from the file in `APS_MAINNET_ENV` and never prints the key. It deploys the factory, creates one wallet as the owner (the fee comes back), moves 0.01 USDC and a millionth of a wNEAR, checks holds and a revoked key, then closes the wallet. It does not create a second wallet. The projected peak, factory fund plus one create plus gas the signer has to be holding, is under 6.5 NEAR. The dry-run prints the exact figure from the wasm it would deploy.
 
@@ -194,7 +193,7 @@ APS_MAINNET_ENV=/path/outside/the/repo.env \
   node scripts/mainnet/mainnet-e2e.mjs --out-dir DIR --keys-dir /path/outside/keys
 ```
 
-`wasm-opt` is binaryen 108. The release profile is `opt-level = "z"`, `lto = true`, `strip = true`, `panic = "abort"`, `debug = false`. The page at `/app` states the same 1 NEAR fee and 2.52884 NEAR of refundable storage. It also requests a NEAR Intents 1Click quote that settles as USDC on the wallet. The deposit is signed in the user's own wallet; the page does not connect one. The contract is beta and unaudited. The deposit ceiling on the wallet is 100 USDC and 10 wNEAR, and a raw `ft_transfer` can bypass it.
+`wasm-opt` is binaryen 108. The release profile is `opt-level = "z"`, `lto = true`, `strip = true`, `panic = "abort"`, `debug = false`. The demo no longer has a page for creating wallets. The contract is beta and unaudited. The deposit ceiling on the wallet is 100 USDC and 10 wNEAR, and a raw `ft_transfer` can bypass it.
 
 ## Hosted demo
 
@@ -241,7 +240,7 @@ Needs Rust (stable) and Python 3.12.
 
 | Do | See |
 |---|---|
-| `cargo test --workspace` | `237 passed`, `3 ignored` (the ignored three read mainnet RPC) |
+| `cargo test --workspace` | `277 passed`, `3 ignored` (the ignored three read mainnet RPC) |
 | Terminal 1: `cargo run -p aps-api --bin aps-api` | `aps-api listening on http://127.0.0.1:8080 (payment provider: mock)` |
 | Terminal 2: `python scripts/x402-demo.py` | Step 1: `HTTP 402` and the decoded payment requirement. Step 2: `HTTP 200`, `verdict: needs_evidence`, the content hash the payment settled against. Step 3: the same proof again returns the identical response. Step 4: the proof reused for another finding is `proof_already_consumed` |
 | `./scripts/demo.sh` (or `demo.ps1`) | The prepaid flow without x402: fund, reserve, scan, settle, reject, refund; final balances conserve |
@@ -284,10 +283,10 @@ node agents/demo/demo.mjs revoke --out-dir ../demo-run --api http://127.0.0.1:80
 | NEAR feature | Use | Proof |
 |---|---|---|
 | Function-call access keys | The key the agent uses to pay: one contract, one method, no deposit. On the hosted agent account it is the only key | Transcript steps `keys_view`, `self_escalation`; [docs/contracts/policy-wallet.md](docs/contracts/policy-wallet.md) testnet steps 11-24; [docs/demo/hosted.md](docs/demo/hosted.md) for the hosted keys |
-| A contract as the spending policy | Per-call limit, per-UTC-day limit, payee allowlist, pause, revoke, and an owner queue for a new payee or an amount above a threshold; owner methods need 1 yoctoNEAR, which no function-call key can attach | `contracts/policy-wallet`: 94 unit tests and 1 ignored design-issue test, 23 sandbox tests, 3 property tests in `crates/policy-core` plus one proptest over the wallet; transcript refusals |
+| A contract as the spending policy | Per-call limit, per-UTC-day limit, payee allowlist, pause, revoke, and an owner queue for a new payee or an amount above a threshold; owner methods need 1 yoctoNEAR, which no function-call key can attach | `contracts/policy-wallet`: 139 unit tests (one of them a proptest over the wallet), 26 sandbox tests, 4 property tests in `crates/policy-core`; transcript refusals |
 | Chain Signatures | One testnet `sign` request on `v1.signer-prod.testnet` for an EIP-1559 USDC transfer on Base Sepolia; the signature recovers to the address derived for (owner account, `base-sepolia-1`). Not broadcast, and the wallet does not call `sign` yet | [docs/contracts/chain-signatures.md](docs/contracts/chain-signatures.md); [sign transaction](https://testnet.nearblocks.io/txns/aeaL3TZAsYyV6kEGVCvm3ppzfc56cvP8pAsCVKrifVM); SDK tests reuse the recorded values |
 | NEP-141 and NEP-297 events | Payment is an `ft_transfer`; the server accepts it only when the token contract's own `ft_transfer` event, in a finalized receipt, pays the gateway with the server-issued memo | `crates/near-adapter/src/verify.rs`; 21 receipt-fixture tests, one a real mainnet capture; transcript |
-| x402 v2 over NEAR | A client-submitted payment proof (`near-tx-proof`) that works from a policy wallet. The upstream NEAR binding needs a full-access key; this one does not. A proposed profile, not upstream | [docs/protocols/x402-near.md](docs/protocols/x402-near.md); 16 x402 flow tests; transcript |
+| x402 v2 over NEAR | A client-submitted payment proof (`near-tx-proof`) that works from a policy wallet. The upstream NEAR binding needs a full-access key; this one does not. A proposed profile, not upstream | [docs/protocols/x402-near.md](docs/protocols/x402-near.md); 22 x402 flow tests; transcript |
 | NEP-413 signed messages | Login-message verification for future caller authentication | `crates/auth`, 25 tests. A library: the API does not use it yet |
 | NEAR AI Cloud | The optional Stage B judge (`APS_SCAN_SKU=triage.v2`) calls a model the catalogue lists as TEE-verifiable; it is advisory and can never raise a verdict. The hosted demo separately checks that an attestation report echoes a fresh nonce. The Intel quote is not verified | Spike on 2026-11-12: 50 live calls, 5 models, USD 0.096 ([docs/engine/model-selection.md](docs/engine/model-selection.md)); recorded replies in `triage-model/cassettes`, replayed by 6 tests. Paid route: no attestation (ADR-0011). Demo check: [docs/engine/attestation.md](docs/engine/attestation.md) |
 
@@ -299,7 +298,8 @@ node agents/demo/demo.mjs revoke --out-dir ../demo-run --api http://127.0.0.1:80
 - Stolen, the pay-only key can spend at most the daily limit per UTC day, to allowlisted payees only, until the owner revokes the agent or pauses the wallet. Across a UTC midnight that is up to two daily limits within minutes.
 - It carries a gas allowance. On mainnet the allowance falls by the gas each transaction burns, but a 40 TGas `pay` needs about 0.041 NEAR of allowance and balance up front (measured 2026-11-13). When the allowance runs out the key stops working until the account's full-access key replaces it. An account that holds only function-call keys can lock itself out this way. The hosted agent is such an account.
 - Revocation happens at the wallet (`revoke_agent`). The wallet owner cannot delete a key on the agent's account; the demo shows key deletion as a separate step by the agent account.
-- `tp-wallet` holds one token. Wallets from the factory allow up to 8, each with its own per-call and daily limit in that token's atomic units. In the current source, changing the token list never resets a token's daily total. That fix is not deployed (see [Status](#status)).
+- A pause or a revoke stops every payment that has not been sent, held ones included. A transfer the wallet already sent completes. Removing a payee stops the agent from paying it, but the owner can still approve a payment to it that was already held.
+- `tp-wallet` holds one token. Wallets from the factory allow up to 8, each with its own per-call and daily limit in that token's atomic units. In the current source, changing the token list never resets a token's daily total. That fix is not deployed (see [Status](#status)). Neither is this one: on the deployed factory wallets `set_token_limits` re-activates a revoked agent, so revoke again after changing limits. Every difference is listed in [docs/contracts/policy-wallet.md](docs/contracts/policy-wallet.md#changes-after-the-deployed-builds-trail-of-bits-skill-run-2026-11-14).
 - The owner key is not limited: it can withdraw everything. The wallet account itself has no keys and no upgrade method.
 
 ## How the server knows it was paid
@@ -324,14 +324,14 @@ The record never decides anything: the existing x402, receipt and ledger logic r
 | | |
 |---|---|
 | Run on testnet | Policy wallet (28-step run on 2026-11-06, and the agent demo on 2026-11-11); the owner-review wallet on 2026-11-12 (held, approved, rejected) and again from the production page on 2026-11-13; one Chain Signatures request on 2026-11-12, signed and not broadcast; x402 round trips paid through the wallet and directly; receipt verification |
-| Run on mainnet | The review-queue policy wallet, live since 2026-11-13: 166 graded on-chain assertions, none failing, with 183 transactions ([re-graded](docs/demo/mainnet-campaign/2026-11-13/REGRADE.md); the first count of 170 included 4 model rounds that never tried to pay), including 51 NEAR AI completions that drove the agent's `pay` calls ([Live on mainnet](#live-on-mainnet)). Before that, the first mainnet wallet on 2026-11-12: one paid call, one refused payee, revoke, one revoked-agent refusal, then closed. I re-check the live views every six hours. Earlier, one native-USDC deposit verified on 2026-10-21 by the argument-based verifier ([docs/integrations/near.md](docs/integrations/near.md)). x402 on mainnet: one paid scan on 2026-11-14 in native USDC through the factory-created wallet, verified from the USDC contract's event, plus replay and reuse checks ([CwLaJmaX](https://nearblocks.io/txns/CwLaJmaX8K2jYaTBvM1kyYfMumiUwFTfx49Pra5uPEgG), [evidence](docs/demo/mainnet-x402/2026-11-14/README.md)); the server ran locally |
+| Run on mainnet | The review-queue policy wallet, 2026-11-13 to December 2026, now closed: 166 graded on-chain assertions, none failing, with 183 transactions ([re-graded](docs/demo/mainnet-campaign/2026-11-13/REGRADE.md); the first count of 170 included 4 model rounds that never tried to pay), including 51 NEAR AI completions that drove the agent's `pay` calls ([the mainnet run](#the-mainnet-run-november-2026)). Before that, the first mainnet wallet on 2026-11-12: one paid call, one refused payee, revoke, one revoked-agent refusal, then closed. Earlier, one native-USDC deposit verified on 2026-10-21 by the argument-based verifier ([docs/integrations/near.md](docs/integrations/near.md)). x402 on mainnet: one paid scan on 2026-11-14 in native USDC through the factory-created wallet, verified from the USDC contract's event, plus replay and reuse checks ([CwLaJmaX](https://nearblocks.io/txns/CwLaJmaX8K2jYaTBvM1kyYfMumiUwFTfx49Pra5uPEgG), [evidence](docs/demo/mainnet-x402/2026-11-14/README.md)); the server ran locally |
 | Run against NEAR AI Cloud | Stage B: a 50-call spike on 2026-11-12 and the paid route in `triage.v2` mode. Every verdict in the 2026-11-11 testnet transcript comes from Stage A alone; the run predates the working key |
 | Built, tested offline only | The x402 facilitator endpoints, the SQLite journal (`crates/store`), NEP-413 and API keys (`crates/auth`), the static UI (`ui/`), the Dockerfile |
 | Not wired | The API keeps its ledger in memory, serves one development caller with no authentication, binds loopback only, and does not serve the UI |
-| Run in CI only | The 23 sandbox tests in `contracts/tests` (near-workspaces, a local NEAR node) run on GitHub Actions, Linux. The sandbox has no Windows build |
+| Run in CI only | The 26 sandbox tests in `contracts/tests` (near-workspaces, a local NEAR node) run on GitHub Actions, Linux. The sandbox has no Windows build |
 | Falsara on mainnet | Live: the NEAR gateway (`services/falsara-near`) and the Falsara core on Vercel. Two paid checks on 2026-11-14 through the factory-created wallet, both `REFUSE` ([AZ9kPAz8](https://nearblocks.io/txns/AZ9kPAz84NGpyqhNjibBHKNtFGthMwH58hHiV4Pgr74U) and [49Jhqhsz](https://nearblocks.io/txns/49JhqhszsNUdiny8EStKEWD1bWsfc3eNYUFSCgw4Qz9R)); funding and caps set by the owner the same day ([record](docs/demo/falsara-near/README.md)) |
 | Hosted judge demo | `demo/live`: Vercel static page plus serverless functions on testnet. Signing keys are environment variables. The cross-instance rate-limit store is not connected yet (`sharedLimits: false`) |
-| Red-team review | An independent review on 2026-11-13 found no Critical and no way to move funds past the wallet's caps. Its 3 High, 7 Medium and 22 Low or Info findings around the contract are fixed or documented, each with a regression test: [record](docs/security/redteam-2026-11-13.md) |
+| Red-team review | An independent review on 2026-11-13 found no Critical and no way to move funds past the wallet's caps. Its 3 High, 7 Medium and 22 Low or Info findings around the contract are fixed or documented; every High and Medium one names a regression test, and the Low ones do where the fix is in code: [record](docs/security/redteam-2026-11-13.md) |
 | Trail of Bits skill run | On 2026-11-14, nine Trail of Bits audit skills ran over the repository. Of 63 candidates, 21 were real defects and one was reachable by an outsider: the Falsara gateway accepted a refunded `ft_transfer_call` as payment, so a paid check could be had for gas. That is fixed and live since the same day. The others needed the owner's own action or were documentation. They are fixed in the source and the docs, with regression tests. The wallet fixes are not on mainnet, because the deployed contracts have no upgrade path: [record](docs/security/tob-skills-2026-11-14.md) |
 | Cut | Attested verdicts on the paid route (ADR-0011); the demo checks a nonce echo and does not verify the Intel quote. Also cut: NEAR Intents deposits and a measured accuracy figure. No accuracy is claimed anywhere |
 
@@ -349,12 +349,12 @@ I am one developer and I wrote this with AI coding agents (Claude Code). The com
 
 ## Tests
 
-Counts are from runs on 2026-11-14 on `main`, except the Rust workspace row (2026-12-07, after the payment decision records: 275 includes the 38 new tests), the contracts row (2026-11-13; the contracts did not change since) and the sandbox, which needs Linux and runs in CI.
+Counts are from one run of every suite on 2026-12-25 on Windows, except the mainnet watch, whose date is in its row, and the sandbox, which needs Linux and runs in CI.
 
 | Suite | Command | Result |
 |---|---|---|
-| Rust workspace | `cargo test --workspace` | 275 passed, 3 ignored |
-| Contracts | `cd contracts && cargo test` | policy-wallet 94 passed, 1 ignored (the open review-queue availability issue, [PR #7](https://github.com/KhomDev/TriagePay/pull/7)); test-token 3 passed; sandbox 23 tests, run in the contracts workflow on Linux |
+| Rust workspace | `cargo test --workspace` | 277 passed, 3 ignored |
+| Contracts | `cd contracts && cargo test` | policy-wallet 139 passed; wallet-factory 32 passed; test-token 3 passed; sandbox 26 tests, run in the contracts workflow on Linux |
 | Scanner | `cd scanner && python -m pytest -q` | 322 passed |
 | Knowledge compiler | `cd knowledge-compiler && python -m pytest -q` | 72 passed, 1 skipped |
 | Model judge (offline, with cassette replay) | `cd triage-model && python -m pytest -q` | 74 passed |
@@ -362,10 +362,9 @@ Counts are from runs on 2026-11-14 on `main`, except the Rust workspace row (202
 | UI | `python -m pytest ui/tests -q` | 17 passed |
 | TypeScript client | `cd clients/typescript && npm ci && npm test` | 7 passed |
 | Hosted demo | `cd demo/live && npm test` | 121 passed (`npm run build` rebuilds `app.min.js`; a test fails when it is stale) |
-| Policy-wallet SDK | `cd packages/triagepay-sdk && npm test` | 13 passed |
-| Falsara NEAR gateway | `cd services/falsara-near && npm test` | 12 passed (the verifier runs against real mainnet receipts) |
-| Mainnet watch | `node scripts/mainnet/live-check.mjs` | read-only; the local run on 2026-11-14 passed |
-| Mainnet scripts | `node --test scripts/mainnet/*.test.mjs` | 9 passed |
+| Policy-wallet SDK | `cd packages/triagepay-sdk && npm test` | 19 passed |
+| Falsara NEAR gateway | `cd services/falsara-near && npm test` | 22 passed (the verifier runs against real mainnet receipts) |
+| Mainnet scripts | `node --test scripts/mainnet/*.test.mjs` | 6 passed |
 
 The claim-by-claim record is [docs/claims-audit.md](docs/claims-audit.md).
 

@@ -14,16 +14,17 @@ export function clipMemo(memo) {
   return bytes.subarray(0, end).toString("utf8");
 }
 
+function atomicUnits(amount) {
+  if (typeof amount === "bigint") return amount;
+  if (typeof amount === "string" && /^[0-9]+$/.test(amount)) return BigInt(amount);
+  throw new Error("amount must be a bigint or a decimal digit string in atomic units");
+}
+
 export function policyPayCall({ wallet, token, receiverId, amount, memo }) {
   if (!wallet || !token || !receiverId) {
     throw new Error("wallet, token, and receiverId are required");
   }
-  let units;
-  try {
-    units = BigInt(amount);
-  } catch {
-    throw new Error("amount must be an integer in atomic units");
-  }
+  const units = atomicUnits(amount);
   if (units <= 0n) throw new Error("amount must be positive");
   const note = clipMemo(memo);
   return {
@@ -44,12 +45,19 @@ export function createPolicyPayer({ wallet, token, signerId, sign }) {
   if (!signerId) throw new Error("signerId is required");
   if (typeof sign !== "function") throw new Error("sign(call) must return a transaction hash");
   return async function pay(requirement) {
+    if (token && token !== requirement.asset) {
+      throw new Error(`this payer holds ${token}, but the requirement is priced in ${requirement.asset}`);
+    }
+    const memo = requirement.extra && requirement.extra.memo;
+    if (clipMemo(memo) !== (memo ?? null)) {
+      throw new Error(`the requirement memo is longer than ${MEMO_BYTES} bytes, so the server could not match the payment`);
+    }
     const call = policyPayCall({
       wallet,
-      token: token || requirement.asset,
+      token: requirement.asset,
       receiverId: requirement.payTo,
       amount: requirement.amount,
-      memo: requirement.extra && requirement.extra.memo,
+      memo,
     });
     const txHash = await sign(call);
     if (!txHash) throw new Error("sign did not return a transaction hash");

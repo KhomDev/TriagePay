@@ -1219,3 +1219,40 @@ async fn the_decision_endpoint_answers_unknown_intents_and_missing_records() {
     assert_eq!(missing.status, 404);
     assert_eq!(missing.body["error"]["code"], "unknown_decision");
 }
+
+#[tokio::test]
+async fn one_payment_starts_at_most_three_failing_scans_and_keeps_its_credit() {
+    let (url, cell) = stub_server();
+    let config = NearConfig {
+        rpc_url: url,
+        network: "testnet".to_string(),
+        gateway_account_id: GATEWAY.to_string(),
+        asset_contract_id: ASSET.to_string(),
+        timeout_secs: 5,
+    };
+    let broken = aps_api::scanbridge::ScanLauncher::new(
+        "definitely-not-a-python-interpreter",
+        std::path::PathBuf::from("scanner"),
+        std::time::Duration::from_secs(5),
+    );
+    let provider = Provider::Near(NearProvider::new(config).expect("provider"));
+    let app = router(AppState::with_provider_and_launcher(
+        "dev-agent",
+        provider,
+        broken,
+    ));
+    let accepted = require(&app).await["accepts"][0].clone();
+    let memo = accepted["extra"]["memo"].as_str().unwrap().to_string();
+    let sig = signature(&accepted, "tx-paid");
+    store(&cell, transfer("tx-paid", GATEWAY, &memo, PRICE));
+    for attempt in 1..=3 {
+        let failed = send(&app, "POST", "/v2/scan", Some(&sig), Some(envelope())).await;
+        assert_eq!(failed.status, 500, "attempt {attempt}: {}", failed.body);
+    }
+    let refused = send(&app, "POST", "/v2/scan", Some(&sig), Some(envelope())).await;
+    assert_eq!(refused.status, 409, "{}", refused.body);
+    assert_eq!(refused.body["error"]["code"], "attempt_limit");
+    let held = balances(&app).await;
+    assert_eq!(held["available"]["atomic"], PRICE);
+    assert_eq!(held["settled_total"]["atomic"], "0");
+}
