@@ -447,6 +447,11 @@ Hackathon submitter (this project and [Vibe Wallet](https://github.com/KhomDev/v
 
 - **Yura (Yuriy Khomenkov)** — team lead · email [yuriykhomekov@gmail.com](mailto:yuriykhomekov@gmail.com) · GitHub [@KhomDev](https://github.com/KhomDev) · X [@YKhomenkov](https://x.com/YKhomenkov)
 
+## Credits
+
+- Design and advertising: [Sina Jalilian](https://x.com/Sinajalilian01)
+- Engineering and security: [KhomDev](https://github.com/KhomDev)
+
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MITNC-1.1 (MIT + No Capture). See [LICENSE](LICENSE).
