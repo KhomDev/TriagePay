@@ -441,6 +441,22 @@ fn callback_success_keeps_spend_and_emits_settled() {
 }
 
 #[test]
+fn callback_success_with_a_return_value_keeps_the_spend() {
+    let mut w = setup();
+    as_agent().set();
+    pay(&mut w, PER_CALL);
+    assert!(complete(
+        &mut w,
+        PromiseResult::Successful(b"true".to_vec()),
+        PER_CALL,
+        DAY0,
+        T0
+    ));
+    assert_eq!(w.get_spent(agent()), U128(PER_CALL));
+    assert_eq!(event_names(), vec!["pay_settled"]);
+}
+
+#[test]
 fn callback_failure_releases_the_reservation() {
     let mut w = setup();
     as_agent().set();

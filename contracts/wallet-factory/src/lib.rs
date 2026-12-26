@@ -260,6 +260,7 @@ impl WalletFactory {
             )
     }
 
+    // Must not panic: a panic here rolls back the user's refund and leaves their NEAR in the factory.
     #[private]
     pub fn on_wallet_created(
         &mut self,
